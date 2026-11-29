@@ -12,11 +12,17 @@ NicePrint is a Windows 11 virtual printer and preview workspace. The first miles
 
 ## Verification
 
-Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow builds an unsigned x64 MSIX and checks its registration metadata and required files. An unsigned build is an intermediate CI output. A trusted signed package is needed for a standard test installation.
+Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow checks the MSIX metadata, signs the package with a preview certificate, and tests deployment in a disposable Windows runner before creating a GitHub prerelease.
 
-The first signed test build should be checked on Windows 11 24H2 or later with the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. The native print broker loads the capture task outside the preview process, so the test uses a machine-wide runtime for both processes.
+Install the x64 preview on Windows 11 24H2 or later with the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. The native print broker loads the capture task outside the preview process, so the test uses a machine-wide runtime for both processes.
 
-1. Install it and confirm **NicePrint** appears in **Settings → Bluetooth & devices → Printers & scanners** and in Edge, Word and FastStone print dialogs.
+### Install the preview
+
+Download the MSIX, matching public certificate, and SHA256SUMS.txt from the same [GitHub prerelease](https://github.com/topgun1111/NicePrint/releases). Compare the published hashes with `Get-FileHash -Algorithm SHA256` on the two downloads. For this self-signed preview, use the certificate import wizard to import the matching certificate into **Local Machine → Trusted People**, then open the MSIX. Certificate import requires an administrator. Each build has its own preview certificate. Remove that certificate from Trusted People when you remove the preview or replace it with a newer build.
+
+### Desktop smoke test
+
+1. Confirm **NicePrint** appears in **Settings → Bluetooth & devices → Printers & scanners** and in Edge, Word and FastStone print dialogs.
 2. Close NicePrint, then send a two-page job to it. Confirm the preview opens and shows both pages in order.
 3. From two applications, send jobs close together. Check that each window shows its own document. Close one window without printing and confirm its job leaves the queue.
 4. Select **Brother DCP-T830DW**. Print one A4 job with portrait and landscape pages, then test both duplex flip edges with a numbered two-page document. Confirm page count, scale, placement and duplex physically.

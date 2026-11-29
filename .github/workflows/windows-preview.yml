@@ -2,31 +2,45 @@ name: Windows preview verification
 
 on:
   push:
-    branches: ['work/**', main]
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Test print geometry and job isolation
         run: dotnet run --project tests/NicePrint.Tests -c Release
+      - name: Set preview version
+        shell: pwsh
+        run: |
+          $revision = [int]$env:GITHUB_RUN_NUMBER
+          if ($revision -gt 65535) { throw 'The MSIX build number exceeds the supported range.' }
+          $manifestPath = 'src/NicePrint/Package.appxmanifest'
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw
+          $manifest = $manifest.Replace('Version="0.1.0.0"', "Version=`"0.1.$revision.0`"")
+          Set-Content -LiteralPath $manifestPath -Value $manifest -Encoding utf8
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          "NICEPRINT_VERSION=0.1.$revision-preview-$shortSha" >> $env:GITHUB_ENV
       - name: Build unsigned Windows package
         shell: pwsh
         run: |
-          dotnet build src/NicePrint -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=SideloadOnly
+          dotnet build src/NicePrint -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=SideloadOnly -p:AppxSymbolPackageEnabled=false
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $packages = @(Get-ChildItem src/NicePrint -Filter *.msix -Recurse)
-          if ($packages.Count -eq 0) { throw 'The build did not produce an MSIX package.' }
+          if ($packages.Count -ne 1) { throw 'The build must produce exactly one MSIX package.' }
+          "NICEPRINT_MSIX=$($packages[0].FullName)" >> $env:GITHUB_ENV
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
           try {
@@ -45,3 +59,20 @@ jobs:
           } finally {
             $archive.Dispose()
           }
+
+      - name: Sign and test the installer on Windows
+        shell: pwsh
+        run: ./scripts/New-NicePrintPreview.ps1 -Package $env:NICEPRINT_MSIX -Version $env:NICEPRINT_VERSION
+      - name: Publish private test prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:NICEPRINT_VERSION
+          $notes = @'
+          NicePrint developer preview for Windows 11 24H2 or newer (x64). Install the x64 .NET 10 Runtime first. The package uses a self-signed preview certificate. See the repository README for how to verify the downloads and install the package.
+
+          CI verified the signature, Windows package installation and removal, and virtual-printer registration. Printing from desktop apps and to a physical printer still needs a Windows desktop test.
+          '@
+          gh release create "v$version" "./preview/NicePrint-$version-x64.msix" "./preview/NicePrint-$version-test-certificate.cer" "./preview/SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "NicePrint $version" --notes $notes --prerelease
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
