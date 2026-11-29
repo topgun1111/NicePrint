@@ -1,0 +1,47 @@
+name: Windows preview verification
+
+on:
+  push:
+    branches: ['work/**', main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test print geometry and job isolation
+        run: dotnet run --project tests/NicePrint.Tests -c Release
+      - name: Build unsigned Windows package
+        shell: pwsh
+        run: |
+          dotnet build src/NicePrint -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=SideloadOnly
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $packages = @(Get-ChildItem src/NicePrint -Filter *.msix -Recurse)
+          if ($packages.Count -eq 0) { throw 'The build did not produce an MSIX package.' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
+          try {
+            foreach ($name in @('NicePrint.exe', 'WinRT.Host.dll', 'NicePrint.Capture.dll', 'NicePrint.Capture.winmd', 'NicePrint.Core.dll', 'resources.pri', 'Config/PrinterCapabilities.xml')) {
+              if (-not ($archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -ieq $name })) {
+                throw "The MSIX is missing $name."
+              }
+            }
+            $entry = $archive.GetEntry('AppxManifest.xml')
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $endpoints = $manifest.SelectNodes("//*[local-name()='PrintSupportVirtualPrinter']")
+            if ($endpoints.Count -ne 1 -or $endpoints[0].PrinterUri -ne 'niceprint:preview' -or $endpoints[0].HasAttribute('OutputFileTypes')) {
+              throw 'The MSIX must register one interactive NicePrint printer.'
+            }
+          } finally {
+            $archive.Dispose()
+          }

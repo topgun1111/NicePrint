@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.26100.0</TargetPlatformMinVersion>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWinUI Condition="'$(NicePrintCompileOnly)' != 'true'">true</UseWinUI>
+    <EnableMsixTooling Condition="'$(NicePrintCompileOnly)' != 'true'">true</EnableMsixTooling>
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <EnableDefaultPriItems>false</EnableDefaultPriItems>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+    <ProjectReference Include="../NicePrint.Capture/NicePrint.Capture.csproj" />
+    <ProjectReference Include="../NicePrint.Core/NicePrint.Core.csproj" />
+    <Content Include="Assets/*.png;Config/PrinterCapabilities.xml" />
+    <PRIResource Include="Strings/en-US/Resources.resw" />
+    <AppxManifest Include="Package.appxmanifest" />
+    <Manifest Include="app.manifest" />
+    <ProjectCapability Include="Msix" />
+  </ItemGroup>
+  <Target Name="IncludeCaptureMetadata" BeforeTargets="GetCopyToOutputDirectoryItems;_ComputeAppxPackagePayload" Condition="'$(NicePrintCompileOnly)' != 'true'">
+    <ItemGroup>
+      <Content Include="../NicePrint.Capture/bin/$(Platform)/$(Configuration)/$(TargetFramework)/win-x64/NicePrint.Capture.winmd"
+               Link="NicePrint.Capture.winmd" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>
