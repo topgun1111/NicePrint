@@ -38,7 +38,7 @@ jobs:
         run: |
           dotnet build src/NicePrint -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=SideloadOnly -p:AppxSymbolPackageEnabled=false
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $packages = @(Get-ChildItem src/NicePrint -Filter *.msix -Recurse)
+          $packages = @(Get-ChildItem src/NicePrint/AppPackages -Filter "NicePrint_0.1.${env:GITHUB_RUN_NUMBER}.0_x64.msix" -File -Recurse)
           if ($packages.Count -ne 1) { throw 'The build must produce exactly one MSIX package.' }
           "NICEPRINT_MSIX=$($packages[0].FullName)" >> $env:GITHUB_ENV
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -61,7 +61,7 @@ jobs:
           }
 
       - name: Sign and test the installer on Windows
-        shell: pwsh
+        shell: powershell
         run: ./scripts/New-NicePrintPreview.ps1 -Package $env:NICEPRINT_MSIX -Version $env:NICEPRINT_VERSION
       - name: Publish private test prerelease
         shell: pwsh

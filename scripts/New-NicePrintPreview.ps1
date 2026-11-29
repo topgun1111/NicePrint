@@ -15,7 +15,7 @@ Copy-Item -LiteralPath $packagePath -Destination $signedPackage
 
 $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 $tool = Get-ChildItem $sdk -Filter signtool.exe -File -Recurse |
-    Where-Object DirectoryName -Like '*\x64' |
+    Where-Object { $_.Directory.Name -eq 'x64' -and $_.Directory.Parent.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
     Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
     Select-Object -First 1
 if (-not $tool) { throw 'The Windows SDK SignTool was not found.' }
@@ -35,6 +35,7 @@ try {
     & $tool.FullName verify /pa /v $signedPackage
     if ($LASTEXITCODE) { throw "MSIX signature verification failed ($LASTEXITCODE)." }
 
+    if ((Get-Service Spooler).Status -ne 'Running') { Start-Service Spooler }
     Add-AppxPackage -Path $signedPackage -ErrorAction Stop
     $installed = Get-AppxPackage -Name 'topgun1111.NicePrint'
     if (-not $installed -or $installed.Status -ne 'Ok') {
@@ -42,7 +43,6 @@ try {
     }
     Write-Host "Windows installed $($installed.PackageFullName)."
 
-    if ((Get-Service Spooler).Status -ne 'Running') { Start-Service Spooler }
     $queue = $null
     for ($attempt = 0; $attempt -lt 15 -and -not $queue; $attempt++) {
         $queue = Get-Printer -Name 'NicePrint' -ErrorAction SilentlyContinue
