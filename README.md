@@ -14,7 +14,7 @@ NicePrint is a Windows 11 virtual printer and preview workspace. The first miles
 
 Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow builds an unsigned x64 MSIX and checks its registration metadata and required files. An unsigned build is an intermediate CI output. A trusted signed package is needed for a standard test installation.
 
-The first signed test build should be checked on Windows 11 24H2 or later.
+The first signed test build should be checked on Windows 11 24H2 or later with the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. The native print broker loads the capture task outside the preview process, so the test uses a machine-wide runtime for both processes.
 
 1. Install it and confirm **NicePrint** appears in **Settings → Bluetooth & devices → Printers & scanners** and in Edge, Word and FastStone print dialogs.
 2. Close NicePrint, then send a two-page job to it. Confirm the preview opens and shows both pages in order.

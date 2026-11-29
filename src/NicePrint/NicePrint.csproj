@@ -10,7 +10,7 @@
     <UseWinUI Condition="'$(NicePrintCompileOnly)' != 'true'">true</UseWinUI>
     <EnableMsixTooling Condition="'$(NicePrintCompileOnly)' != 'true'">true</EnableMsixTooling>
     <WindowsPackageType>MSIX</WindowsPackageType>
-    <SelfContained>true</SelfContained>
+    <SelfContained>false</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <AppxBundle>Never</AppxBundle>

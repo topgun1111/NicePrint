@@ -168,14 +168,11 @@ internal sealed class PreviewWindow : Window
 
     private async Task LoadAsync(StorageFile file, string name)
     {
-        source = null;
-        preview.Source = null;
-        counter.Text = "";
-        title.Text = string.IsNullOrWhiteSpace(name) ? "Print job" : name;
         status.Text = "Rendering the first page…";
         var document = await PreviewDocument.OpenAsync(file);
         var bitmap = await RenderPreviewAsync(document, 0);
         source = document;
+        title.Text = string.IsNullOrWhiteSpace(name) ? "Print job" : name;
         SetPage(bitmap, 0);
         await RefreshPrintersAsync();
     }
@@ -282,7 +279,7 @@ internal sealed class PreviewWindow : Window
     private void UpdateControls()
     {
         open.IsEnabled = !busy;
-        refresh.IsEnabled = !busy;
+        refresh.IsEnabled = !busy && (session is null || source is not null);
         printers.IsEnabled = !busy;
         copies.IsEnabled = !busy;
         sides.IsEnabled = !busy;
