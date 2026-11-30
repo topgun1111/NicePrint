@@ -7,6 +7,106 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="CompactRadioButton" TargetType="RadioButton">
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Height" Value="19"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid x:Name="Root" Background="Transparent" ColumnSpacing="5">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters><Setter Target="Root.Background" Value="#E8EFF6"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters><Setter Target="Root.Background" Value="#DCE8F3"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters><Setter Target="Root.Opacity" Value="0.45"/></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Unchecked"/>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters><Setter Target="SelectedMark.Opacity" Value="1"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Indeterminate">
+                                            <VisualState.Setters><Setter Target="SelectedMark.Opacity" Value="1"/></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="13"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Grid Width="13" Height="13" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <Ellipse Width="13" Height="13" Stroke="#717171" StrokeThickness="1" Fill="White"/>
+                                        <Ellipse x:Name="SelectedMark" Width="7" Height="7" Fill="#0067B8" Opacity="0"/>
+                                </Grid>
+                                <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                                    VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="CompactCheckBox" TargetType="CheckBox">
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Height" Value="19"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <Grid x:Name="Root" Background="Transparent" ColumnSpacing="5">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters><Setter Target="Root.Background" Value="#E8EFF6"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters><Setter Target="Root.Background" Value="#DCE8F3"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters><Setter Target="Root.Opacity" Value="0.45"/></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Unchecked"/>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters><Setter Target="SelectedMark.Opacity" Value="1"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Indeterminate">
+                                            <VisualState.Setters><Setter Target="SelectedMark.Opacity" Value="1"/></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="13"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Grid Width="13" Height="13" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <Border Width="13" Height="13" CornerRadius="1" Background="White" BorderBrush="#717171" BorderThickness="1"/>
+                                        <Border x:Name="SelectedMark" Width="13" Height="13" CornerRadius="1" Background="#0067B8" Opacity="0">
+                                            <Path Data="M 2,6 L 5,9 L 10,3" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+                                        </Border>
+                                </Grid>
+                                <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                                    VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <DataTemplate x:Key="JobPageTemplate">
                 <Grid ColumnSpacing="8" Padding="2,5">
                     <Grid.ColumnDefinitions>

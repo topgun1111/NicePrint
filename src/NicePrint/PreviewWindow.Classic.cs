@@ -34,23 +34,25 @@ internal sealed partial class PreviewWindow
 
     private static void Compact(Control control)
     {
-        control.FontSize = 12;
+        control.FontSize = 11;
         control.MinHeight = 0;
         if (control is CheckBox || control is RadioButton)
         {
-            control.Height = 22;
+            control.Style = (Style)Application.Current.Resources[
+                control is RadioButton ? "CompactRadioButton" : "CompactCheckBox"];
+            control.Height = 19;
             control.Padding = new Thickness(0);
             control.Margin = new Thickness(0);
         }
         else if (control is Button)
         {
-            control.Height = 24;
-            control.Padding = new Thickness(4, 1, 4, 1);
+            control.Height = 22;
+            control.Padding = new Thickness(4, 0, 4, 0);
         }
         else
         {
-            control.MinHeight = 25;
-            control.Padding = new Thickness(4, 2, 4, 2);
+            control.MinHeight = 23;
+            control.Padding = new Thickness(4, 1, 4, 1);
         }
     }
 
@@ -206,8 +208,19 @@ internal sealed partial class PreviewWindow
         enlarge.Content = "Enlarge";
         foreach (var control in new Control[] { paper, orientation, frontColumns, frontRows, backColumns, backRows })
             Compact(control);
-        layoutPanel.Children.Add(paper);
-        layoutPanel.Children.Add(orientation);
+        // Keep labels beside their choices instead of using tall stacked WinUI headers.
+        foreach (var (label, choice) in new[] { ("Paper size", paper), ("Orientation", orientation) })
+        {
+            choice.Header = null;
+            AutomationProperties.SetName(choice, label);
+            var row = new Grid { ColumnSpacing = 4, Margin = new Thickness(0, 2, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.Children.Add(new TextBlock { Text = label, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(choice, 1);
+            row.Children.Add(choice);
+            layoutPanel.Children.Add(row);
+        }
         layoutSummary.FontSize = 11;
         layoutPanel.Children.Add(layoutSummary);
 

@@ -56,3 +56,5 @@ NicePrint opens maximized (normal Windows taskbar remains). The last explicitly 
 The Layout sidebar no longer contains binding margin, gutter or manual page sizing settings. Extra binding/gutter spacing is always zero; printer hardware margins remain respected. Direct preview dragging and toolbar/menu sizing actions remain available.
 
 The compact sidebar uses 22-DIP radio and checkbox rows and reduced panel gaps. NicePrint uses a custom navy-and-white printer icon with an orange indicator, DPI-qualified package logos and a multi-resolution ICO embedded in the executable and assigned to the preview window. The package verification checks that the window icon is included.
+
+The sidebar radio buttons and checkboxes use dedicated 13-DIP indicator templates with 19-DIP rows and 11-DIP labels; paper and orientation labels are inline. Native controls retain their checked events, keyboard interaction and automation semantics.
