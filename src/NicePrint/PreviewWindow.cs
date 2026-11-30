@@ -3,6 +3,8 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using NicePrint.Core;
@@ -25,13 +27,13 @@ internal sealed class PreviewWindow : Window
     private readonly ComboBox printers = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox sides = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumberBox copies = new() { Minimum = 1, Maximum = 99, Value = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-    private readonly Button open = new() { Content = "Open file" };
+    private readonly Button open = new() { Content = "Add files" };
     private readonly Button refresh = new() { Content = "Refresh printers" };
     private readonly Button print = new() { Content = "Send to printer" };
     private readonly Button previous = new() { Content = "Previous" };
     private readonly Button next = new() { Content = "Next" };
     private readonly ComboBox paper = CreateChoice("Paper size");
-    private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up", "4 up", "8 up", "Booklet");
+    private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up", "4 up", "8 up", "Booklet", "Custom");
     private readonly ComboBox orientation = CreateChoice("Orientation", "Automatic", "Portrait", "Landscape");
     private readonly NumberBox gutter = CreateMargin("Gutter (mm)");
     private readonly NumberBox binding = CreateMargin("Binding margin (mm)");
@@ -41,7 +43,23 @@ internal sealed class PreviewWindow : Window
     private readonly CheckBox lighten = new() { Content = "Lighten" };
     private readonly CheckBox pageTags = new() { Content = "Page tags" };
     private readonly TextBlock layoutSummary = new() { TextWrapping = TextWrapping.Wrap };
-    private PreviewDocument? source;
+    private readonly ComboBox frontColumns = GridDimension("Columns", 2);
+    private readonly ComboBox frontRows = GridDimension("Rows", 1);
+    private readonly ComboBox backColumns = GridDimension("Columns", 1);
+    private readonly ComboBox backRows = GridDimension("Rows", 1);
+    private readonly StackPanel frontGrid = new() { Spacing = 7 };
+    private readonly StackPanel backGrid = new() { Spacing = 7 };
+    private readonly PageWorkspace<PreviewDocument> source = new();
+    private readonly ListView pages = new() { SelectionMode = ListViewSelectionMode.Single };
+    private readonly TextBlock pageSummary = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button moveUp = new() { Content = "Move up" };
+    private readonly Button moveDown = new() { Content = "Move down" };
+    private readonly Button remove = new() { Content = "Remove" };
+    private readonly Button undo = new() { Content = "Undo removal" };
+    private readonly TextBox note = new() { Header = "Page note", MaxLength = 120, TextWrapping = TextWrapping.Wrap };
+    private readonly Button applyNote = new() { Content = "Apply note" };
+    private readonly SemaphoreSlim thumbnailWorker = new(1);
+    private (int Index, WorkspacePage<PreviewDocument> Page)? removedPage;
     private SheetLayout? sheetLayout;
     private LayoutOptions? renderedOptions;
     private bool previewReady;
@@ -56,7 +74,7 @@ internal sealed class PreviewWindow : Window
     {
         this.session = session;
         Title = "NicePrint";
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 850));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 850));
 
         printers.Header = "Output printer";
         sides.Header = "Sides";
@@ -77,6 +95,10 @@ internal sealed class PreviewWindow : Window
         settings.Children.Add(new TextBlock { Text = "Page layout", FontSize = 20, Margin = new Thickness(0, 8, 0, 0) });
         settings.Children.Add(paper);
         settings.Children.Add(layoutMode);
+        ConfigureGrid(frontGrid, "Front grid", frontColumns, frontRows);
+        ConfigureGrid(backGrid, "Back grid", backColumns, backRows);
+        settings.Children.Add(frontGrid);
+        settings.Children.Add(backGrid);
         settings.Children.Add(orientation);
         settings.Children.Add(gutter);
         settings.Children.Add(binding);
@@ -95,8 +117,7 @@ internal sealed class PreviewWindow : Window
         navigation.Children.Add(counter);
         navigation.Children.Add(next);
         var prep = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        if (session is null)
-            prep.Children.Add(open);
+        prep.Children.Add(open);
         prep.Children.Add(navigation);
         prep.Children.Add(print);
 
@@ -120,10 +141,13 @@ internal sealed class PreviewWindow : Window
         workspace.Children.Add(viewport);
 
         var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
+        layout.Children.Add(CreatePagePanel());
+        Grid.SetColumn(workspace, 1);
         layout.Children.Add(workspace);
-        Grid.SetColumn(sidebar, 1);
+        Grid.SetColumn(sidebar, 2);
         layout.Children.Add(sidebar);
         Content = layout;
 
@@ -147,7 +171,7 @@ internal sealed class PreviewWindow : Window
             if (!busy)
                 await RunAsync(UpdatePrinterAsync);
         };
-        foreach (var choice in new[] { paper, layoutMode, orientation, sides })
+        foreach (var choice in new[] { paper, layoutMode, orientation, sides, frontColumns, frontRows, backColumns, backRows })
             choice.SelectionChanged += async (_, _) => await RebuildIfIdleAsync();
         foreach (var margin in new[] { gutter, binding })
             margin.ValueChanged += async (_, _) => await RebuildIfIdleAsync();
@@ -156,9 +180,24 @@ internal sealed class PreviewWindow : Window
             check.Checked += async (_, _) => await RebuildIfIdleAsync();
             check.Unchecked += async (_, _) => await RebuildIfIdleAsync();
         }
+        pages.SelectionChanged += async (_, _) =>
+        {
+            if (busy)
+                return;
+            SyncNote();
+            UpdateControls();
+            if (pages.SelectedIndex >= 0 && sheetLayout is { } layout &&
+                layout.SideForPage(pages.SelectedIndex) != page)
+                await RunAsync(() => ShowPageAsync(layout.SideForPage(pages.SelectedIndex)));
+        };
+        moveUp.Click += async (_, _) => await RunAsync(() => MovePageAsync(-1));
+        moveDown.Click += async (_, _) => await RunAsync(() => MovePageAsync(1));
+        remove.Click += async (_, _) => await RunAsync(RemovePageAsync);
+        undo.Click += async (_, _) => await RunAsync(RestorePageAsync);
+        applyNote.Click += async (_, _) => await RunAsync(ApplyNoteAsync);
         UpdateControls();
         if (session is null)
-            status.Text = "Open a PDF or image, or select NicePrint from a Windows Print dialog.";
+            status.Text = "Add PDFs or images, or select NicePrint from a Windows Print dialog.";
     }
 
     public void StartCapture()
@@ -205,21 +244,176 @@ internal sealed class PreviewWindow : Window
         foreach (string extension in new[] { ".pdf", ".png", ".jpg", ".jpeg", ".bmp" })
             picker.FileTypeFilter.Add(extension);
 
-        var file = await picker.PickSingleFileAsync();
-        if (file is not null)
-            await LoadAsync(file, file.Name);
+        var files = await picker.PickMultipleFilesAsync();
+        if (files.Count == 0)
+            return;
+        var documents = new List<(PreviewDocument Document, string Name)>();
+        foreach (var file in files)
+            documents.Add((await PreviewDocument.OpenAsync(file), file.Name));
+
+        int firstAdded = source.Count;
+        foreach (var (document, name) in documents)
+            source.Add(document, name, document.Count);
+        removedPage = null;
+        await UpdateWorkspaceAsync(firstAdded);
     }
 
     private async Task LoadAsync(StorageFile file, string name)
     {
         status.Text = "Rendering the first sheet…";
         var document = await PreviewDocument.OpenAsync(file);
+        source.Add(document, string.IsNullOrWhiteSpace(name) ? "Print job" : name, document.Count);
+        await UpdateWorkspaceAsync(0);
+    }
+
+    private async Task UpdateWorkspaceAsync(int selected)
+    {
         InvalidatePreview();
-        sheetLayout = null;
-        source = document;
-        title.Text = string.IsNullOrWhiteSpace(name) ? "Print job" : name;
-        page = 0;
-        await RefreshPrintersAsync();
+        bool firstLoad = sheetLayout is null && printers.ItemsSource is null;
+        RebindPages(selected);
+        if (firstLoad)
+            await RefreshPrintersAsync();
+        else
+            await RebuildPreviewAsync(pages.SelectedIndex);
+    }
+
+    private void RebindPages(int selected)
+    {
+        var entries = Enumerable.Range(0, source.Count).Select(index => source[index]).ToArray();
+        int jobs = entries.Select(entry => entry.Source).Distinct().Count();
+        pages.ItemsSource = entries;
+        pages.SelectedIndex = source.Count == 0 ? -1 : Math.Clamp(selected, 0, source.Count - 1);
+        if (pages.SelectedItem is { } item)
+            pages.ScrollIntoView(item);
+        pageSummary.Text = $"{jobs} {(jobs == 1 ? "job" : "jobs")} · {source.Count} {(source.Count == 1 ? "page" : "pages")}";
+        title.Text = jobs switch { 0 => "Print preview", 1 => entries[0].JobName, _ => "Combined print job" };
+        SyncNote();
+    }
+
+    private async Task MovePageAsync(int direction)
+    {
+        int from = pages.SelectedIndex;
+        int to = from + direction;
+        if (from < 0 || to < 0 || to >= source.Count)
+            return;
+        removedPage = null;
+        source.Move(from, to);
+        await UpdateWorkspaceAsync(to);
+    }
+
+    private async Task RemovePageAsync()
+    {
+        int index = pages.SelectedIndex;
+        if (index < 0)
+            return;
+        removedPage = (index, source.Remove(index));
+        await UpdateWorkspaceAsync(index);
+    }
+
+    private async Task RestorePageAsync()
+    {
+        if (removedPage is not { } removed)
+            return;
+        source.Restore(removed.Index, removed.Page);
+        removedPage = null;
+        await UpdateWorkspaceAsync(removed.Index);
+    }
+
+    private async Task ApplyNoteAsync()
+    {
+        int index = pages.SelectedIndex;
+        if (index < 0)
+            return;
+        source.SetNote(index, note.Text.Trim());
+        if (sheetLayout is { } layout)
+            await ShowPageAsync(layout.SideForPage(index));
+    }
+
+    private void SyncNote() =>
+        note.Text = pages.SelectedIndex < 0 ? "" : source[pages.SelectedIndex].Note;
+
+    private UIElement CreatePagePanel()
+    {
+        var panel = new Grid { Padding = new Thickness(12, 18, 12, 12), RowSpacing = 8 };
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition());
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.Children.Add(new TextBlock { Text = "Job pages", FontSize = 20 });
+        Grid.SetRow(pageSummary, 1);
+        panel.Children.Add(pageSummary);
+        pages.ItemTemplate = (DataTemplate)XamlReader.Load("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Grid ColumnSpacing="8" Padding="2,5">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Image Width="38" Height="50" Stretch="Uniform" AutomationProperties.Name="Page thumbnail"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock TextTrimming="CharacterEllipsis" MaxWidth="124"/>
+                        <TextBlock Opacity="0.75"/>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+            """);
+        pages.ContainerContentChanging += OnPageContainerChanging;
+        Grid.SetRow(pages, 2);
+        panel.Children.Add(pages);
+
+        var moves = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        moves.Children.Add(moveUp);
+        moves.Children.Add(moveDown);
+        var edits = new StackPanel { Spacing = 6 };
+        edits.Children.Add(moves);
+        var deletion = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        deletion.Children.Add(remove);
+        deletion.Children.Add(undo);
+        edits.Children.Add(deletion);
+        edits.Children.Add(note);
+        edits.Children.Add(applyNote);
+        Grid.SetRow(edits, 3);
+        panel.Children.Add(edits);
+        return panel;
+    }
+
+    private void OnPageContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.Item is not WorkspacePage<PreviewDocument> entry)
+            return;
+        if (args.ItemContainer.ContentTemplateRoot is not Grid row)
+        {
+            if (args.Phase == 0)
+                args.RegisterUpdateCallback(OnPageContainerChanging);
+            return;
+        }
+
+        var image = (Image)row.Children[0];
+        var labels = (StackPanel)row.Children[1];
+        ((TextBlock)labels.Children[0]).Text = entry.JobName;
+        var subtitle = (TextBlock)labels.Children[1];
+        subtitle.Text = $"Page {args.ItemIndex + 1} · source {entry.SourceIndex + 1}";
+        image.Source = null;
+        _ = LoadThumbnailAsync(entry, args.ItemContainer, image);
+    }
+
+    private async Task LoadThumbnailAsync(WorkspacePage<PreviewDocument> entry, SelectorItem container, Image image)
+    {
+        await thumbnailWorker.WaitAsync();
+        try
+        {
+            if (closing || !ReferenceEquals(container.Content, entry))
+                return;
+            byte[] bytes = await Task.Run(() => PageThumbnail.Render(entry));
+            if (!closing && ReferenceEquals(container.Content, entry))
+            {
+                var bitmap = await CreateBitmapAsync(bytes);
+                if (!closing && ReferenceEquals(container.Content, entry))
+                    image.Source = bitmap;
+            }
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("NicePrint thumbnail unavailable (0x{0:X8}).", error.HResult);
+        }
+        finally { thumbnailWorker.Release(); }
     }
 
     private async Task RefreshPrintersAsync()
@@ -261,13 +455,17 @@ internal sealed class PreviewWindow : Window
             paper.SelectedIndex = 0;
     }
 
-    private Task RebuildIfIdleAsync() => busy ? Task.CompletedTask : RunAsync(RebuildPreviewAsync);
+    private Task RebuildIfIdleAsync() => busy ? Task.CompletedTask : RunAsync(() => RebuildPreviewAsync());
 
-    private async Task RebuildPreviewAsync()
+    private async Task RebuildPreviewAsync(int selectedPage = -1)
     {
         InvalidatePreview();
-        if (source is null)
+        if (source.Count == 0)
+        {
+            sheetLayout = null;
+            status.Text = "Add a PDF or image to start.";
             return;
+        }
 
         sheetLayout = null;
         var mode = (LayoutMode)layoutMode.SelectedIndex;
@@ -276,19 +474,22 @@ internal sealed class PreviewWindow : Window
             mode == LayoutMode.Booklet || sides.SelectedIndex > 0,
             noLayout ? 0 : ReadMargin(gutter), noLayout ? 0 : ReadMargin(binding),
             borders.IsChecked == true, enlarge.IsChecked == true,
-            grayscale.IsChecked == true, lighten.IsChecked == true, pageTags.IsChecked == true);
+            grayscale.IsChecked == true, lighten.IsChecked == true, pageTags.IsChecked == true,
+            mode == LayoutMode.Custom ? new PageGrid(frontColumns.SelectedIndex + 1, frontRows.SelectedIndex + 1) : null,
+            mode == LayoutMode.Custom ? new PageGrid(backColumns.SelectedIndex + 1, backRows.SelectedIndex + 1) : null);
         var nextLayout = new SheetLayout(source.Count, options);
         renderedOptions = options;
         sheetLayout = nextLayout;
-        await ShowPageAsync(Math.Clamp(page, 0, nextLayout.SideCount - 1));
+        int side = selectedPage >= 0 ? nextLayout.SideForPage(selectedPage) : Math.Clamp(page, 0, nextLayout.SideCount - 1);
+        await ShowPageAsync(side);
         status.Text = mode == LayoutMode.Booklet
             ? "Booklet uses landscape and double-sided printing on the short edge."
-            : "Review the sheet and select an output printer before sending the job.";
+            : "Review the sheet before sending the job.";
     }
 
     private async Task ShowPageAsync(int index)
     {
-        if (source is not { } document || sheetLayout is not { } layout || renderedOptions is not { } options ||
+        if (sheetLayout is not { } layout || renderedOptions is not { } options ||
             index < 0 || index >= layout.SideCount)
             return;
 
@@ -296,15 +497,41 @@ internal sealed class PreviewWindow : Window
         page = index;
         string? queue = printers.SelectedItem as string;
         var choice = paper.SelectedItem as PaperChoice;
-        byte[] pixels = await Task.Run(() => SheetRenderer.Preview(document, layout, options, index, queue, choice));
+        byte[] pixels = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
+        preview.Source = await CreateBitmapAsync(pixels);
+        counter.Text = options.Duplex
+            ? $"Side {page + 1} of {layout.SideCount} · {(page % 2 == 0 ? "Front" : "Back")}"
+            : $"Side {page + 1} of {layout.SideCount}";
+        layoutSummary.Text = $"{source.Count} pages · {layout.SideCount} sides · {layout.SheetCount} sheets per copy";
+        previewReady = true;
+    }
+
+    private static async Task<BitmapImage> CreateBitmapAsync(byte[] pixels)
+    {
         using var bytes = new MemoryStream(pixels, writable: false);
         using var stream = bytes.AsRandomAccessStream();
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(stream);
-        preview.Source = bitmap;
-        counter.Text = $"Side {page + 1} of {layout.SideCount}";
-        layoutSummary.Text = $"{document.Count} pages · {layout.SideCount} sides · {layout.SheetCount} sheets per copy";
-        previewReady = true;
+        return bitmap;
+    }
+
+    private static ComboBox GridDimension(string header, int defaultValue)
+    {
+        var choice = CreateChoice(header, "1", "2", "3", "4");
+        choice.SelectedIndex = defaultValue - 1;
+        return choice;
+    }
+
+    private static void ConfigureGrid(StackPanel panel, string label, ComboBox columns, ComboBox rows)
+    {
+        panel.Children.Add(new TextBlock { Text = label });
+        var fields = new Grid { ColumnSpacing = 8 };
+        fields.ColumnDefinitions.Add(new ColumnDefinition());
+        fields.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(rows, 1);
+        fields.Children.Add(columns);
+        fields.Children.Add(rows);
+        panel.Children.Add(fields);
     }
 
     private void InvalidatePreview()
@@ -336,7 +563,7 @@ internal sealed class PreviewWindow : Window
 
     private async Task PrintAsync()
     {
-        if (!previewReady || source is null || sheetLayout is null || renderedOptions is null ||
+        if (!previewReady || source.Count == 0 || sheetLayout is null || renderedOptions is null ||
             printers.SelectedItem is not string queue)
             return;
 
@@ -401,12 +628,23 @@ internal sealed class PreviewWindow : Window
 
     private void UpdateControls()
     {
-        open.IsEnabled = !busy;
-        refresh.IsEnabled = !busy && (session is null || source is not null);
+        open.IsEnabled = !busy && (session is null || sessionDeferral is not null);
+        refresh.IsEnabled = !busy && (session is null || sessionDeferral is not null);
         printers.IsEnabled = !busy;
         copies.IsEnabled = !busy;
         var mode = (LayoutMode)layoutMode.SelectedIndex;
         bool allowLayout = !busy && mode != LayoutMode.Bypass;
+        bool custom = mode == LayoutMode.Custom;
+        frontGrid.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        backGrid.Visibility = custom && sides.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+        frontColumns.IsEnabled = frontRows.IsEnabled = backColumns.IsEnabled = backRows.IsEnabled = !busy;
+        int selected = pages.SelectedIndex;
+        pages.IsEnabled = !busy;
+        moveUp.IsEnabled = !busy && selected > 0;
+        moveDown.IsEnabled = !busy && selected >= 0 && selected < source.Count - 1;
+        remove.IsEnabled = !busy && selected >= 0;
+        undo.IsEnabled = !busy && removedPage is not null;
+        note.IsEnabled = applyNote.IsEnabled = !busy && selected >= 0 && mode != LayoutMode.Bypass;
         sides.IsEnabled = !busy && mode != LayoutMode.Booklet;
         paper.IsEnabled = !busy;
         layoutMode.IsEnabled = !busy;

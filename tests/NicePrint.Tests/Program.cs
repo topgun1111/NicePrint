@@ -1,6 +1,7 @@
 using System.Drawing;
 using NicePrint.Core;
 
+int checks = 0;
 var printable = new RectangleF(5, 10, 200, 100);
 Check(PrintGeometry.Fit(new SizeF(100, 200), printable) == new RectangleF(80, 10, 50, 100), "portrait fit");
 Check(PrintGeometry.Fit(new SizeF(400, 100), printable) == new RectangleF(5, 35, 200, 50), "landscape fit");
@@ -50,11 +51,48 @@ try
 }
 catch (InvalidOperationException error) when (error.Message.StartsWith("The gutter"))
 {
+    checks++;
 }
-Console.WriteLine("Passed 25 NicePrint checks.");
+var custom = options with { Mode = LayoutMode.Custom, Duplex = true,
+    FrontGrid = new PageGrid(2, 1), BackGrid = new PageGrid(1, 1) };
+var twoFrontOneBack = new SheetLayout(8, custom);
+Check(twoFrontOneBack.SideCount == 5 && twoFrontOneBack.SheetCount == 3,
+    "front two, back one, with the final back left blank");
+Check(twoFrontOneBack.PageIndexes(0).SequenceEqual(new[] { 0, 1 }) &&
+    twoFrontOneBack.PageIndexes(1).SequenceEqual(new[] { 2 }) &&
+    twoFrontOneBack.PageIndexes(4).SequenceEqual(new[] { 6, 7 }), "asymmetric job keeps reading order");
+var oneFrontTwoBack = new SheetLayout(5, custom with { FrontGrid = new PageGrid(1, 1), BackGrid = new PageGrid(1, 2) });
+Check(oneFrontTwoBack.PageIndexes(1).SequenceEqual(new[] { 1, 2 }) &&
+    oneFrontTwoBack.PageIndexes(3).SequenceEqual(new[] { 4 }), "partial back side and one-up front");
+Check(twoFrontOneBack.Place(0, printable, false)[1].Bounds.X == 105, "2 × 1 remains horizontal on portrait paper");
+var stacked = new SheetLayout(4, custom with { BackGrid = new PageGrid(1, 2) });
+Check(stacked.Place(1, printable, true)[1].Bounds.Y == 60, "1 × 2 remains vertical on landscape paper");
+var simplex = new SheetLayout(5, custom with { Duplex = false });
+Check(simplex.SideCount == 3 && simplex.SheetCount == 3 && simplex.PageIndexes(1).SequenceEqual(new[] { 2, 3 }),
+    "custom simplex always uses the front grid");
+foreach (var sample in new[] { twoFrontOneBack, oneFrontTwoBack, stacked, simplex, booklet, eightUp })
+{
+    Check(Enumerable.Range(0, sample.SideCount).All(side => sample.PageIndexes(side)
+        .Where(index => index >= 0).All(index => sample.SideForPage(index) == side)),
+        "page selection finds the correct printed side");
+}
 
-static void Check(bool condition, string name)
+var workspace = new PageWorkspace<string>();
+workspace.Add("first", "Worksheet.pdf", 2);
+workspace.Add("second", "Answer key.pdf", 1);
+Check(workspace.Count == 3 && workspace[2].SourceIndex == 0, "combining jobs retains original source page numbers");
+workspace.SetNote(2, "Teacher copy");
+workspace.Move(2, 0);
+Check(workspace[0].Source == "second" && workspace[0].Note == "Teacher copy", "notes follow reordered pages");
+var removed = workspace.Remove(0);
+Check(workspace.Count == 2 && workspace[0].Source == "first", "deleting leaves the remaining job in order");
+workspace.Restore(0, removed);
+Check(workspace.Count == 3 && workspace[0].Note == "Teacher copy", "undo restores the source and its note");
+Console.WriteLine($"Passed {checks} NicePrint checks.");
+
+void Check(bool condition, string name)
 {
     if (!condition)
         throw new InvalidOperationException($"Failed: {name}");
+    checks++;
 }

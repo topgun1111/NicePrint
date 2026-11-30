@@ -9,13 +9,13 @@ internal readonly record struct PaperArea(SizeF Size, RectangleF Printable);
 
 internal static class SheetRenderer
 {
-    public static bool IsLandscape(PreviewDocument source, SheetLayout layout, int side)
+    public static bool IsLandscape(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side)
     {
         int index = layout.PageIndexes(layout.OrientationSide(side)).FirstOrDefault(page => page >= 0, -1);
-        return layout.IsLandscape(index < 0 ? SizeF.Empty : source.GetSizeAsync(index).GetAwaiter().GetResult());
+        return layout.IsLandscape(index < 0 ? SizeF.Empty : source[index].Source.GetSizeAsync(source[index].SourceIndex).GetAwaiter().GetResult());
     }
 
-    public static byte[] Preview(PreviewDocument source, SheetLayout layout, LayoutOptions options, int side,
+    public static byte[] Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
         string? queue, PaperChoice? choice)
     {
         bool landscape = IsLandscape(source, layout, side);
@@ -32,7 +32,7 @@ internal static class SheetRenderer
         return output.ToArray();
     }
 
-    public static void Draw(Graphics graphics, PreviewDocument source, SheetLayout layout,
+    public static void Draw(Graphics graphics, PageWorkspace<PreviewDocument> source, SheetLayout layout,
         LayoutOptions options, int side, RectangleF area, bool landscape, float dpi)
     {
         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -43,17 +43,21 @@ internal static class SheetRenderer
         {
             if (slot.PageIndex < 0)
                 continue;
+            var page = source[slot.PageIndex];
             var content = slot.Bounds;
+            bool showNote = !options.IsBypass && page.Note.Length > 0 && content.Height >= 70;
+            if (showNote)
+                content.Height -= 38;
             bool showTag = options.PageTags && !options.IsBypass && content.Height > 24;
             if (showTag)
                 content.Height -= 19;
             // Leave room for the border stroke entirely inside the printable area.
             if (options.Borders && !options.IsBypass && content.Width > 3 && content.Height > 3)
                 content.Inflate(-1, -1);
-            var size = source.GetSizeAsync(slot.PageIndex).GetAwaiter().GetResult();
+            var size = page.Source.GetSizeAsync(page.SourceIndex).GetAwaiter().GetResult();
             var target = PrintGeometry.Fit(size, content, options.IsBypass || options.Enlarge);
             int pixels = (int)Math.Clamp(Math.Ceiling(Math.Max(target.Width, target.Height) * dpi / 100), 1, 6000);
-            using var rendered = source.RenderAsync(slot.PageIndex, pixels).GetAwaiter().GetResult();
+            using var rendered = page.Source.RenderAsync(page.SourceIndex, pixels).GetAwaiter().GetResult();
             using var input = rendered.AsStreamForRead();
             using var image = Image.FromStream(input, useEmbeddedColorManagement: true, validateImageData: true);
             graphics.DrawImage(image,
@@ -61,6 +65,13 @@ internal static class SheetRenderer
                 new RectangleF(0, 0, image.Width, image.Height), GraphicsUnit.Pixel, attributes);
             if (options.Borders && !options.IsBypass)
                 graphics.DrawRectangle(border, target.X, target.Y, target.Width, target.Height);
+            if (showNote)
+            {
+                using var noteFormat = new StringFormat { Trimming = StringTrimming.EllipsisCharacter };
+                graphics.DrawString(page.Note, labelFont, Brushes.Black,
+                    new RectangleF(slot.Bounds.Left, slot.Bounds.Bottom - (showTag ? 53 : 36),
+                        slot.Bounds.Width, 36), noteFormat);
+            }
             if (showTag)
                 graphics.DrawString($"Page {slot.PageIndex + 1}", labelFont, Brushes.Black,
                     new RectangleF(slot.Bounds.Left, slot.Bounds.Bottom - 17, slot.Bounds.Width, 17));

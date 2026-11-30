@@ -7,7 +7,7 @@ NicePrint is a Windows 11 virtual printer and preview workspace. The first miles
 - One x64 software printer called **NicePrint**, registered by the MSIX package on Windows 11 24H2 or later.
 - Print-support activation opens the preview even when NicePrint is closed. The capture task converts OpenXPS with the Windows print converter and accepts PDF passthrough. Each preview is tied to its own Windows print session.
 - The standalone app opens PDFs, PNGs, JPEGs and BMPs. The preview shows one printable side at a time. Settings include destination, copies, duplex, the printer's supported paper sizes, and portrait, landscape or automatic orientation. NicePrint's own queue is excluded from destination selection.
-- Preview and output share the same layout rules. Choose 1, 2, 4 or 8 pages per side, booklet, or bypass. Bypass keeps one page per side and fits it to the chosen paper without layout or ink effects. Use gutters and binding margins, borders, page tags, grayscale, or lightening as needed. Turning off enlargement keeps small content at its original size.
+- Preview and output share the same layout rules. Choose 1, 2, 4 or 8 pages per side, booklet, bypass, or Custom. Custom supports independent front and back grids of 1–4 columns and 1–4 rows. For two pages on the front and one on the back, choose double-sided printing, a 2-column × 1-row front grid and a 1-column × 1-row back grid. A 1-column × 2-row grid stacks two pages vertically. The two sides of a physical sheet share its orientation. Bypass keeps one page per side and fits it to the chosen paper without layout or ink effects. Use gutters and binding margins, borders, page tags, grayscale, or lightening as needed. Turning off enlargement keeps small content at its original size.
 - Booklet pads to a multiple of four logical pages and requires hardware duplex. It uses landscape and short-edge flipping. With automatic orientation, each duplex sheet uses its front-side orientation on both sides.
 - With no output printer selected, the preview defaults to A4 and uses estimated printable margins. Once selected, NicePrint uses the print driver's reported printable area. Output remains raster-based, and Windows manages the physical queue after submission.
 - The application runs locally. Captured jobs use package-local temporary storage and are deleted when the workflow finishes normally. Windows manages the temporary folder after interrupted sessions.
@@ -30,10 +30,13 @@ Download the MSIX, matching public certificate, and SHA256SUMS.txt from the same
 4. Select **Brother DCP-T830DW**. Print one A4 job with portrait and landscape pages, then test both duplex flip edges with a numbered two-page document. Confirm page count, scale, placement and duplex physically.
 5. Import a PDF and image directly. Print to Microsoft Print to PDF first if installed, then check copies and duplex on the Brother.
 6. Check an A4 landscape 2-up sheet and an A4 portrait 4-up sheet against their previews. Print a five-page booklet and confirm its order after folding the two physical sheets. Check grayscale, lightening, borders and the binding margin against the preview.
-7. On a test machine or VM, verify upgrade and uninstall behavior including removal of the NicePrint queue.
+7. Import a worksheet and answer key together. Move a page across the source boundary, remove and undo a page, and print with a page note. With 8 pages and a 2×1 front / 1×1 back, check the sequence 1–2 / 3, 4–5 / 6, 7–8 / blank. Switch to 1×2 to check vertical placement.
+8. On a test machine or VM, verify upgrade and uninstall behavior including removal of the NicePrint queue.
 
-## Next phases
+## Job workspace
 
-Next are page and job editing, annotations, and content-level graphics controls. The current print path rasterizes each logical page, so it supports whole-page ink effects.
+Use **Add files** to combine PDFs and images in a print workspace, including one opened by the Windows virtual printer. The page list shows source names and thumbnails. Select a page to jump to its printed side. Use **Move up**, **Move down**, and **Remove** to edit the combined order. **Undo removal** restores the most recently removed page until you add or move pages. **Apply note** adds a brief printed footer to that page, and applying an empty note clears it. Bypass leaves out notes and other layout effects. Changes are local to the current workspace.
+
+Future work includes cropping, blank-page detection, reopening saved workspaces, and content-level graphics controls.
 
 Microsoft's [Print Support App sample](https://github.com/microsoft/print-oem-samples) informed the MSIX and Windows print capability definitions. The adapted capabilities file is covered by the included [Microsoft MIT notice](THIRD_PARTY_NOTICES.txt).

@@ -40,7 +40,7 @@ internal static class PhysicalPrinter
         return new PaperArea(size, new RectangleF(margin, margin, size.Width - 2 * margin, size.Height - 2 * margin));
     }
 
-    public static Task SubmitAsync(PreviewDocument source, string queue, string title, short copies, Duplex duplex,
+    public static Task SubmitAsync(PageWorkspace<PreviewDocument> source, string queue, string title, short copies, Duplex duplex,
         SheetLayout layout, LayoutOptions options, PaperChoice? paper)
     {
         return Task.Run(() =>

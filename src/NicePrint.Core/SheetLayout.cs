@@ -2,20 +2,40 @@ using System.Drawing;
 
 namespace NicePrint.Core;
 
-public enum LayoutMode { Bypass, One, Two, Four, Eight, Booklet }
+public enum LayoutMode { Bypass, One, Two, Four, Eight, Booklet, Custom }
 public enum SheetOrientation { Auto, Portrait, Landscape }
+
+public sealed record PageGrid
+{
+    public int Columns { get; }
+    public int Rows { get; }
+    public int Capacity => Columns * Rows;
+
+    public PageGrid(int columns, int rows)
+    {
+        if (columns is < 1 or > 4 || rows is < 1 or > 4)
+            throw new ArgumentOutOfRangeException(nameof(columns), "Choose between 1 and 4 columns and rows.");
+        Columns = columns;
+        Rows = rows;
+    }
+}
 
 public sealed record LayoutOptions(
     LayoutMode Mode, SheetOrientation Orientation, bool Duplex,
     float Gutter, float Binding, bool Borders, bool Enlarge,
-    bool Grayscale, bool Lighten, bool PageTags)
+    bool Grayscale, bool Lighten, bool PageTags, PageGrid? FrontGrid = null, PageGrid? BackGrid = null)
 {
     public bool IsBooklet => Mode == LayoutMode.Booklet;
     public bool IsBypass => Mode == LayoutMode.Bypass;
+    public bool IsCustom => Mode == LayoutMode.Custom;
+    public PageGrid Front => FrontGrid ?? new PageGrid(2, 1);
+    public PageGrid Back => BackGrid ?? new PageGrid(1, 1);
+
     public int PagesPerSide => Mode switch
     {
         LayoutMode.Two or LayoutMode.Booklet => 2,
         LayoutMode.Four => 4,
+        LayoutMode.Custom => Front.Capacity,
         LayoutMode.Eight => 8,
         _ => 1
     };
@@ -25,9 +45,19 @@ public readonly record struct PageSlot(int PageIndex, RectangleF Bounds);
 
 public sealed class SheetLayout(int pageCount, LayoutOptions options)
 {
-    public int SideCount { get; } = options.IsBooklet
-        ? checked((int)(((long)pageCount + 3) / 4 * 2))
-        : checked((int)(((long)pageCount + options.PagesPerSide - 1) / options.PagesPerSide));
+    public int SideCount { get; } = CountSides(pageCount, options);
+
+    private static int CountSides(int pages, LayoutOptions layout)
+    {
+        if (layout.IsBooklet)
+            return checked((int)(((long)pages + 3) / 4 * 2));
+        int front = layout.PagesPerSide;
+        if (!layout.IsCustom || !layout.Duplex)
+            return checked((int)(((long)pages + front - 1) / front));
+        int pagesPerSheet = front + layout.Back.Capacity;
+        int remainder = pages % pagesPerSheet;
+        return pages / pagesPerSheet * 2 + (remainder > front ? 2 : remainder > 0 ? 1 : 0);
+    }
 
     public int SheetCount => options.Duplex ? SideCount / 2 + SideCount % 2 : SideCount;
 
@@ -44,8 +74,26 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
             return [left < pageCount ? (int)left : -1, right < pageCount ? (int)right : -1];
         }
 
-        int first = side * options.PagesPerSide;
-        return Enumerable.Range(first, Math.Min(pageCount - first, options.PagesPerSide)).ToArray();
+        int front = options.PagesPerSide;
+        int back = options.Back.Capacity;
+        bool backSide = side % 2 != 0;
+        bool asymmetric = options.IsCustom && options.Duplex;
+        int first = asymmetric ? side / 2 * (front + back) + (backSide ? front : 0) : side * front;
+        int capacity = asymmetric && backSide ? back : front;
+        return Enumerable.Range(first, Math.Min(pageCount - first, capacity)).ToArray();
+    }
+
+    public int SideForPage(int page)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(page);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(page, pageCount);
+        if (options.IsBooklet)
+            return (int)Math.Min(page, (long)SideCount * 2 - 1 - page);
+        int front = options.PagesPerSide;
+        if (!options.IsCustom || !options.Duplex)
+            return page / front;
+        int pagesPerSheet = front + options.Back.Capacity;
+        return page / pagesPerSheet * 2 + (page % pagesPerSheet >= front ? 1 : 0);
     }
 
     public int OrientationSide(int side) => options.Duplex ? side & ~1 : side;
@@ -59,6 +107,7 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         {
             SheetOrientation.Portrait => false,
             SheetOrientation.Landscape => true,
+            _ when options.IsCustom => firstPage.Width * options.Front.Columns > firstPage.Height * options.Front.Rows,
             _ => options.PagesPerSide is 2 or 8
                 ? firstPage.Height >= firstPage.Width
                 : firstPage.Width > firstPage.Height
@@ -78,7 +127,8 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
             area = new RectangleF(area.X + (back ? 0 : binding), area.Y, area.Width - binding, area.Height);
         }
 
-        (int columns, int rows) = options.PagesPerSide switch
+        var grid = options.IsCustom && options.Duplex && side % 2 != 0 ? options.Back : options.Front;
+        (int columns, int rows) = options.IsCustom ? (grid.Columns, grid.Rows) : options.PagesPerSide switch
         {
             2 => landscape ? (2, 1) : (1, 2),
             4 => (2, 2),
