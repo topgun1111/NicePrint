@@ -1,0 +1,25 @@
+<Application
+    x:Class="NicePrint.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
+            </ResourceDictionary.MergedDictionaries>
+            <DataTemplate x:Key="JobPageTemplate">
+                <Grid ColumnSpacing="8" Padding="2,5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Image Width="38" Height="50" Stretch="Uniform" AutomationProperties.Name="Page thumbnail"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock TextTrimming="CharacterEllipsis" MaxWidth="124"/>
+                        <TextBlock Opacity="0.75"/>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

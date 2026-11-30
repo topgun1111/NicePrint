@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using NicePrint.Core;
@@ -343,18 +342,7 @@ internal sealed class PreviewWindow : Window
         panel.Children.Add(new TextBlock { Text = "Job pages", FontSize = 20 });
         Grid.SetRow(pageSummary, 1);
         panel.Children.Add(pageSummary);
-        pages.ItemTemplate = (DataTemplate)XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                <Grid ColumnSpacing="8" Padding="2,5">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Image Width="38" Height="50" Stretch="Uniform" AutomationProperties.Name="Page thumbnail"/>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock TextTrimming="CharacterEllipsis" MaxWidth="124"/>
-                        <TextBlock Opacity="0.75"/>
-                    </StackPanel>
-                </Grid>
-            </DataTemplate>
-            """);
+        pages.ItemTemplate = (DataTemplate)Application.Current.Resources["JobPageTemplate"];
         pages.ContainerContentChanging += OnPageContainerChanging;
         Grid.SetRow(pages, 2);
         panel.Children.Add(pages);

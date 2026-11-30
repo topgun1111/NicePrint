@@ -10,6 +10,7 @@ $setup = Join-Path $output "NicePrint-Setup-$Version-x64.exe"
 $work = Join-Path $env:TEMP "NicePrintSetup-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    $ProgressPreference = 'SilentlyContinue'
     $metadata = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
     $runtime = @($metadata.releases | Where-Object { $_.runtime.version -eq $metadata.'latest-runtime' })[0].runtime
     $download = $runtime.files | Where-Object { $_.rid -eq 'win-x64' -and $_.name -eq 'dotnet-runtime-win-x64.exe' } |
@@ -46,7 +47,7 @@ internal static class PayloadHashes
     $compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $source = Join-Path $root 'installer\Setup.cs'
     $manifest = Join-Path $root 'installer\Setup.manifest'
-    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /reference:System.Windows.Forms.dll `
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
         "/win32manifest:$manifest" "/out:$setup" "/resource:$msix,NicePrint.msix" `
         "/resource:$cer,certificate.cer" "/resource:$runtimePath,runtime.exe" $source $hashes
     if ($LASTEXITCODE) { throw "Setup compiler failed ($LASTEXITCODE)." }
@@ -69,6 +70,7 @@ internal static class PayloadHashes
         }
         if (-not $queue) { throw 'Setup installed the app, but Windows did not expose the NicePrint queue.' }
         Write-Host "Setup installed $($app.PackageFullName) and registered $($queue.Name)."
+        & (Join-Path $PSScriptRoot 'Test-NicePrintStartup.ps1') -PackageFamilyName $app.PackageFamilyName
     }
     finally {
         Get-AppxPackage -Name 'topgun1111.NicePrint' | Remove-AppxPackage

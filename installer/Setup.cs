@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal static class Setup
@@ -19,6 +20,38 @@ internal static class Setup
     {
         bool quiet = Array.IndexOf(args, "--quiet") >= 0;
         bool prerequisitesOnly = Array.IndexOf(args, "--prerequisites") >= 0;
+        if (quiet || prerequisitesOnly)
+            return Install(quiet, prerequisitesOnly, null);
+
+        Application.EnableVisualStyles();
+        using (var window = new Form
+        {
+            Text = Title,
+            StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            ControlBox = false,
+            ClientSize = new System.Drawing.Size(420, 96)
+        })
+        {
+            var status = new Label { Left = 18, Top = 18, Width = 384, Height = 24, Text = "Preparing NicePrint…" };
+            var bar = new ProgressBar { Left = 18, Top = 54, Width = 384, Height = 16,
+                Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 30 };
+            window.Controls.Add(status);
+            window.Controls.Add(bar);
+            int result = 1;
+            window.Shown += async delegate
+            {
+                var progress = new Progress<string>(message => status.Text = message);
+                result = await Task.Run(() => Install(false, false, progress));
+                window.Close();
+            };
+            Application.Run(window);
+            return result;
+        }
+    }
+
+    private static int Install(bool quiet, bool prerequisitesOnly, IProgress<string> progress)
+    {
         try
         {
             var os = Environment.OSVersion.Version;
@@ -27,6 +60,8 @@ internal static class Setup
 
             if (IsAdministrator())
             {
+                if (progress != null)
+                    progress.Report("Preparing the certificate and Windows runtime…");
                 InstallPrerequisites();
             }
             else
@@ -41,6 +76,8 @@ internal static class Setup
                     UseShellExecute = true,
                     Verb = "runas"
                 };
+                if (progress != null)
+                    progress.Report("Waiting for administrator approval and prerequisites…");
                 int elevatedStatus = Run(elevation);
                 if (elevatedStatus != 0)
                     return elevatedStatus;
@@ -49,6 +86,8 @@ internal static class Setup
             if (prerequisitesOnly)
                 return 0;
 
+            if (progress != null)
+                progress.Report("Installing NicePrint and its virtual printer…");
             InstallPackage();
             Report("NicePrint was installed. Choose NicePrint in the Windows print dialog.", false, quiet);
             return 0;
@@ -56,7 +95,10 @@ internal static class Setup
         catch (Win32Exception error)
         {
             if (error.NativeErrorCode == 1223)
+            {
+                Report("Setup was canceled before administrator approval.", true, quiet);
                 return 2;
+            }
             Report(error.Message, true, quiet);
             return 1;
         }
