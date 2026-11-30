@@ -23,8 +23,9 @@ try {
         throw 'The downloaded .NET runtime did not match Microsoft release metadata.'
     }
     $auth = Get-AuthenticodeSignature -LiteralPath $runtimePath
-    if ($auth.Status -ne 'Valid' -or $auth.SignerCertificate.Subject -notmatch '(?:^|, )CN=Microsoft Corporation(?:,|$)') {
-        throw 'The bundled runtime did not have a valid Microsoft Authenticode signature.'
+    $publisher = $auth.SignerCertificate.Subject
+    if ($auth.Status -ne 'Valid' -or $publisher -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+        throw "The bundled runtime failed Microsoft signature verification ($($auth.Status), $publisher)."
     }
 
     $packageHash = (Get-FileHash -LiteralPath $msix).Hash
