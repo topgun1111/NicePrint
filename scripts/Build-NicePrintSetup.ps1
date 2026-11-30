@@ -56,6 +56,21 @@ internal static class PayloadHashes
     $storePath = "Cert:\LocalMachine\TrustedPeople\$($certificate.Thumbprint)"
     if (Test-Path -LiteralPath $storePath) { throw 'Setup test must start without the preview certificate trusted.' }
     if (Get-AppxPackage -Name 'topgun1111.NicePrint') { throw 'Setup test must start without the app installed.' }
+    $desktopLink = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)) 'NicePrint.lnk'
+    $desktopIcon = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'NicePrint\NicePrint.ico'
+    function Test-DesktopShortcut($package) {
+        if (-not (Test-Path -LiteralPath $desktopLink)) { throw 'Setup did not create a desktop shortcut.' }
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($desktopLink)
+        if ($shortcut.Arguments -ne ('shell:AppsFolder\' + $package.PackageFamilyName + '!App') -or
+            $shortcut.TargetPath -ne (Join-Path $env:windir 'explorer.exe')) {
+            throw 'Shortcut does not target the stable NicePrint app identity.'
+        }
+        if (-not (Test-Path -LiteralPath $desktopIcon) -or $shortcut.IconLocation -notlike "$desktopIcon,*") {
+            throw 'Shortcut does not have the NicePrint icon.'
+        }
+        Write-Host 'Desktop shortcut targets the installed package and has its own icon.'
+    }
     try {
         $process = Start-Process -FilePath $setup -ArgumentList '--quiet' -Wait -PassThru
         Get-Content (Join-Path $env:TEMP 'NicePrint-Setup.log') -ErrorAction SilentlyContinue
@@ -63,6 +78,7 @@ internal static class PayloadHashes
         $app = Get-AppxPackage -Name 'topgun1111.NicePrint'
         if (-not $app -or $app.Version -ne [version]$number) { throw 'Setup did not register the correct app.' }
         if (-not (Test-Path -LiteralPath $storePath)) { throw 'Setup did not install the matching certificate.' }
+        Test-DesktopShortcut $app
         $queue = $null
         for ($attempt = 0; $attempt -lt 15 -and -not $queue; $attempt++) {
             $queue = Get-Printer -Name 'NicePrint' -ErrorAction SilentlyContinue
@@ -90,6 +106,7 @@ internal static class PayloadHashes
             $app = Get-AppxPackage -Name 'topgun1111.NicePrint'
             if (-not $app -or $app.Version -ne [version]$number) { throw 'Upgrade did not register the expected version.' }
             if (Get-Process -Id $oldProcessId -ErrorAction SilentlyContinue) { throw 'The old preview survived the upgrade.' }
+            Test-DesktopShortcut $app
             Write-Host "Setup upgraded the running NicePrint package to $($app.Version)."
             & $startupScript -PackageFamilyName $app.PackageFamilyName
         } finally {
@@ -98,6 +115,7 @@ internal static class PayloadHashes
     }
     finally {
         Get-AppxPackage -Name 'topgun1111.NicePrint' | Remove-AppxPackage
+        Remove-Item -LiteralPath $desktopLink, $desktopIcon -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $storePath -ErrorAction SilentlyContinue
         $certificate.Dispose()
     }

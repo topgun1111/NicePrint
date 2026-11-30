@@ -100,7 +100,13 @@ internal static class Setup
             if (progress != null)
                 progress.Report("Installing NicePrint and its virtual printer…");
             InstallPackage(progress, confirmClose);
-            Report("NicePrint was installed. Choose NicePrint in the Windows print dialog.", false, quiet, notify);
+            if (progress != null)
+                progress.Report("Creating the desktop shortcut…");
+            string shortcutError = CreateDesktopShortcut();
+            Report(shortcutError == null
+                ? "NicePrint was installed. Open it from the desktop or choose NicePrint in the Windows print dialog."
+                : "NicePrint was installed, but the desktop shortcut could not be created. Open NicePrint from Start. Details: " + LogFile,
+                false, quiet, notify);
             return 0;
         }
         catch (Win32Exception error)
@@ -237,6 +243,53 @@ internal static class Setup
             string error = errorTask.GetAwaiter().GetResult();
             WriteLog("MSIX deployment (close target=" + closeTarget + ", exit=" + process.ExitCode + "): " + output + Environment.NewLine + error);
             return process.ExitCode == 0 ? null : error + Environment.NewLine + output;
+        }
+    }
+
+    private static string CreateDesktopShortcut()
+    {
+        // Resolve the launching user's real Desktop (including redirected/OneDrive
+        // folders) and the stable package family, not the version-specific EXE path.
+        string command = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { " +
+            "$app = Get-AppxPackage -Name 'topgun1111.NicePrint'; " +
+            "if (-not $app) { throw 'NicePrint is not registered for this user.' }; " +
+            "$desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory); " +
+            "if ([string]::IsNullOrWhiteSpace($desktop)) { throw 'Desktop folder unavailable.' }; " +
+            "$link = Join-Path $desktop 'NicePrint.lnk'; " +
+            "$shell = New-Object -ComObject WScript.Shell; " +
+            "$shortcut = $shell.CreateShortcut($link); " +
+            "$shortcut.TargetPath = Join-Path $env:windir 'explorer.exe'; " +
+            "$shortcut.Arguments = 'shell:AppsFolder\\' + $app.PackageFamilyName + '!App'; " +
+            "$shortcut.Description = 'Open NicePrint print preview'; " +
+            // Stable icon location: upgrades replace the package installation folder.
+            "$iconDir = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'NicePrint'; " +
+            "$icon = Join-Path $iconDir 'NicePrint.ico'; " +
+            "try { New-Item -ItemType Directory -Path $iconDir -Force | Out-Null; " +
+            "Copy-Item -LiteralPath (Join-Path $app.InstallLocation 'Assets\\NicePrint.ico') -Destination $icon -Force; " +
+            "$shortcut.IconLocation = $icon + ',0' } catch { [Console]::Error.WriteLine('Shortcut icon: ' + $_.Exception.Message) }; " +
+            "$shortcut.Save(); if (-not (Test-Path -LiteralPath $link)) { throw 'Shortcut was not saved.' }; exit 0 " +
+            "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+        try
+        {
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            using (var process = Process.Start(start))
+            {
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                process.WaitForExit();
+                string details = output.GetAwaiter().GetResult() + Environment.NewLine + error.GetAwaiter().GetResult();
+                WriteLog("Desktop shortcut (exit=" + process.ExitCode + "): " + details);
+                return process.ExitCode == 0 ? null : details;
+            }
+        }
+        catch (Exception error)
+        {
+            WriteLog("Desktop shortcut: " + error.Message);
+            return error.Message;
         }
     }
 
