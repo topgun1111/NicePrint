@@ -194,6 +194,18 @@ foreach (var preset in new[] { LayoutMode.TwoPlusOne, LayoutMode.OnePlusTwo })
     }
 }
 
+int otherPageTurns = workspace[2].QuarterTurns;
+workspace.Rotate(1, -1);
+Check(workspace[1].QuarterTurns == 3, "left rotation wraps to 270 degrees");
+Check(workspace[2].QuarterTurns == otherPageTurns, "left rotation does not affect adjacent pages");
+workspace.Rotate(1, 1);
+Check(workspace[1].QuarterTurns == 0, "right rotation reverses left rotation");
+var portraitPair = new SheetLayout(2, options with { Mode = LayoutMode.Two, Orientation = SheetOrientation.Portrait });
+var landscapePair = new SheetLayout(2, options with { Mode = LayoutMode.Two, Orientation = SheetOrientation.Landscape });
+Check(!portraitPair.IsLandscape(new SizeF(100, 200)) && landscapePair.IsLandscape(new SizeF(100, 200)),
+    "whole sheet orientation is independent of individual page turns");
+Check(portraitPair.PageIndexes(0).SequenceEqual(landscapePair.PageIndexes(0)), "sheet rotation preserves source order");
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

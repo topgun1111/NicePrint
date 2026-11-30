@@ -15,7 +15,9 @@ internal static class SheetRenderer
     public static bool IsLandscape(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side)
     {
         int index = layout.PageIndexes(layout.OrientationSide(side)).FirstOrDefault(page => page >= 0, -1);
-        return layout.IsLandscape(index < 0 ? SizeF.Empty : OrientedSize(source[index]));
+        // A page's independent rotation must not rotate or rearrange its physical sheet.
+        var size = index < 0 ? SizeF.Empty : source[index].Source.GetSizeAsync(source[index].SourceIndex).GetAwaiter().GetResult();
+        return layout.IsLandscape(size);
     }
 
     private static SizeF OrientedSize(WorkspacePage<PreviewDocument> page)

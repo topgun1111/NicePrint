@@ -40,10 +40,12 @@ public sealed class PageWorkspace<T>
 
     public void SetPlacement(int index, RectangleF? placement) => pages[index] = pages[index] with { Placement = placement };
 
-    public void Rotate(int index)
+    public void Rotate(int index, int direction = 1)
     {
+        if (direction is not (-1 or 1))
+            throw new ArgumentOutOfRangeException(nameof(direction));
         var page = pages[index];
-        pages[index] = page with { QuarterTurns = (page.QuarterTurns + 1) % 4, Placement = null };
+        pages[index] = page with { QuarterTurns = (page.QuarterTurns + direction + 4) % 4, Placement = null };
     }
 
     public void Duplicate(int index) => pages.Insert(index + 1, pages[index] with { });

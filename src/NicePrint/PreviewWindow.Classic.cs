@@ -102,7 +102,7 @@ internal sealed partial class PreviewWindow
         Tool(print, "\uE749", "Send to printer");
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
         Tool(saveTool, "\uE74E", "Save visible sheet as PNG", ClassicBrush(219, 105, 22));
-        Tool(rotateTool, "\uE7AD", "Rotate selected page clockwise");
+        Tool(rotateTool, "\uE7AD", "Rotate paper orientation (portrait / landscape)");
         Tool(duplicateTool, "\uE8C8", "Repeat selected page");
         Tool(previous, "\uE72B", "Previous printed side");
         Tool(next, "\uE72A", "Next printed side");
@@ -301,7 +301,7 @@ internal sealed partial class PreviewWindow
         selectTool.Click += (_, _) => SetPanMode(false);
         noteTool.Click += (_, _) => { ShowClassicTab(2); note.Focus(FocusState.Programmatic); };
         saveTool.Click += async (_, _) => await RunAsync(ExportSideAsync);
-        rotateTool.Click += async (_, _) => await RunAsync(RotateSelectedAsync);
+        rotateTool.Click += async (_, _) => await RunAsync(RotateSheetAsync);
         duplicateTool.Click += async (_, _) => await RunAsync(DuplicateSelectedAsync);
         SetPanMode(false);
         return root;
@@ -356,7 +356,8 @@ internal sealed partial class PreviewWindow
             noteTool.IsEnabled = note.IsEnabled;
             fillTool.IsEnabled = CanFillSelected;
             gridTool.IsEnabled = !busy;
-            rotateTool.IsEnabled = duplicateTool.IsEnabled = !busy && pages.SelectedIndex >= 0;
+            duplicateTool.IsEnabled = !busy && pages.SelectedIndex >= 0;
+            rotateTool.IsEnabled = !busy && previewReady && orientation.IsEnabled;
             saveTool.IsEnabled = previewReady && !busy;
             zoomIn.IsEnabled = zoomOut.IsEnabled = fitView.IsEnabled = previewReady && !busy;
             panTool.IsEnabled = selectTool.IsEnabled = previewReady && !busy;
@@ -365,12 +366,22 @@ internal sealed partial class PreviewWindow
         UpdateClassicStatus();
     }
 
-    private async Task RotateSelectedAsync()
+    private async Task RotatePageAsync(int selected, int direction)
     {
-        int selected = pages.SelectedIndex;
-        if (selected < 0) return;
-        source.Rotate(selected);
+        if (selected < 0 || selected >= source.Count) return;
+        source.Rotate(selected, direction);
         await UpdateWorkspaceAsync(selected);
+    }
+
+    private async Task RotateSheetAsync()
+    {
+        if (resizePreview is not { } sheet || renderedOptions is not { IsBypass: false, IsBooklet: false })
+            return;
+        // Change the physical paper orientation, not any source page's rotation.
+        orientation.SelectedIndex = (int)(sheet.CoordinateSize.Width > sheet.CoordinateSize.Height
+            ? SheetOrientation.Portrait : SheetOrientation.Landscape);
+        SavePrintPreferences();
+        await RebuildPreviewAsync();
     }
 
     private async Task DuplicateSelectedAsync()

@@ -37,6 +37,7 @@ internal sealed partial class PreviewWindow
         resizeOverlay.SizeChanged += (_, _) => DrawResizeOverlay();
         preview.SizeChanged += (_, _) => DrawResizeOverlay();
         resizeOverlay.PointerPressed += OnResizePressed;
+        surface.RightTapped += OnPreviewRightTapped;
         resizeOverlay.PointerMoved += OnResizeMoved;
         resizeOverlay.PointerReleased += OnResizeReleased;
         resizeOverlay.PointerCanceled += (_, _) => CancelResizeDrag();
@@ -139,6 +140,39 @@ internal sealed partial class PreviewWindow
         if (bounds.Width <= 0 || bounds.Height <= 0) return false;
         bounds.Inflate(padding, padding);
         return bounds.Contains((float)point.X, (float)point.Y);
+    }
+
+    private void OnPreviewRightTapped(object sender, RightTappedRoutedEventArgs args)
+    {
+        if (busy || !previewReady || resizeDrag is not null || resizePreview is not { } current ||
+            renderedOptions is not { IsBypass: false } || paperSurface is null)
+            return;
+        var position = args.GetPosition(resizeOverlay);
+        foreach (var slot in current.Slots)
+        {
+            if (!Hit(MapToOverlay(slot.Target), position))
+                continue;
+            int index = slot.PageIndex;
+            pages.SelectedIndex = index;
+            UpdateControls();
+
+            var menu = new MenuFlyout();
+            foreach (var (label, glyph, direction) in new[] {
+                ("Rotate left 90°", "\uE7A7", -1), ("Rotate right 90°", "\uE7AD", 1) })
+            {
+                var item = new MenuFlyoutItem { Text = label, Icon = new FontIcon {
+                    FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph } };
+                item.Click += async (_, _) =>
+                {
+                    if (!busy && previewReady && ReferenceEquals(resizePreview, current))
+                        await RunAsync(() => RotatePageAsync(index, direction));
+                };
+                menu.Items.Add(item);
+            }
+            args.Handled = true;
+            menu.ShowAt(paperSurface, args.GetPosition(paperSurface));
+            break;
+        }
     }
 
     private void OnResizePressed(object sender, PointerRoutedEventArgs args)
