@@ -12,12 +12,16 @@ internal sealed record SheetPreview(byte[] Pixels, SizeF CoordinateSize, Preview
 
 internal static class SheetRenderer
 {
-    public static bool IsLandscape(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side)
+    public static SheetPlan Plan(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side,
+        Func<bool, RectangleF> printable)
     {
-        int index = layout.PageIndexes(layout.OrientationSide(side)).FirstOrDefault(page => page >= 0, -1);
-        // A page's independent rotation must not rotate or rearrange its physical sheet.
-        var size = index < 0 ? SizeF.Empty : source[index].Source.GetSizeAsync(source[index].SourceIndex).GetAwaiter().GetResult();
-        return layout.IsLandscape(size);
+        // Use original dimensions so manual rotation of one page does not silently
+        // change the paper orientation or move other pages into different slots.
+        return layout.BestFit(side, index =>
+        {
+            var page = source[index];
+            return page.Source.GetSizeAsync(page.SourceIndex).GetAwaiter().GetResult();
+        }, printable);
     }
 
     private static SizeF OrientedSize(WorkspacePage<PreviewDocument> page)
@@ -29,8 +33,16 @@ internal static class SheetRenderer
     public static SheetPreview Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
         string? queue, PaperChoice? choice, TrayChoice? tray = null)
     {
-        bool landscape = IsLandscape(source, layout, side);
-        var paper = PhysicalPrinter.Measure(queue, choice, landscape, tray);
+        var areas = new Dictionary<bool, PaperArea>();
+        PaperArea Measure(bool landscape)
+        {
+            if (!areas.TryGetValue(landscape, out var area))
+                areas[landscape] = area = PhysicalPrinter.Measure(queue, choice, landscape, tray);
+            return area;
+        }
+        var plan = Plan(source, layout, side, landscape => Measure(landscape).Printable);
+        bool landscape = plan.Landscape;
+        var paper = Measure(landscape);
         float scale = 1300 / Math.Max(paper.Size.Width, paper.Size.Height);
         using var bitmap = new Bitmap((int)Math.Ceiling(paper.Size.Width * scale),
             (int)Math.Ceiling(paper.Size.Height * scale));
@@ -38,20 +50,21 @@ internal static class SheetRenderer
         graphics.Clear(Color.White);
         graphics.ScaleTransform(scale, scale);
         var slots = new List<PreviewSlot>();
-        Draw(graphics, source, layout, options, side, paper.Printable, landscape, scale * 100, slots);
+        Draw(graphics, source, layout, options, side, paper.Printable, landscape, scale * 100, slots,
+            plan.GridFor(side, layout.OrientationSide(side)));
         using var output = new MemoryStream();
         bitmap.Save(output, ImageFormat.Png);
         return new SheetPreview(output.ToArray(), new SizeF(bitmap.Width / scale, bitmap.Height / scale), slots.ToArray());
     }
 
     public static void Draw(Graphics graphics, PageWorkspace<PreviewDocument> source, SheetLayout layout,
-        LayoutOptions options, int side, RectangleF area, bool landscape, float dpi, List<PreviewSlot>? previewSlots = null)
+        LayoutOptions options, int side, RectangleF area, bool landscape, float dpi, List<PreviewSlot>? previewSlots = null, PageGrid? arrangement = null)
     {
         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
         using var attributes = CreateColorAttributes(options);
         using var border = new Pen(Color.Gray, 0.55f);
         using var labelFont = new Font("Segoe UI", 7f, FontStyle.Regular, GraphicsUnit.Point);
-        foreach (var slot in layout.Place(side, area, landscape))
+        foreach (var slot in layout.Place(side, area, landscape, arrangement))
         {
             if (slot.PageIndex < 0)
                 continue;

@@ -206,6 +206,40 @@ Check(!portraitPair.IsLandscape(new SizeF(100, 200)) && landscapePair.IsLandscap
     "whole sheet orientation is independent of individual page turns");
 Check(portraitPair.PageIndexes(0).SequenceEqual(landscapePair.PageIndexes(0)), "sheet rotation preserves source order");
 
+RectangleF FitPaper(bool landscape) => landscape ? new RectangleF(0, 0, 1169, 827) : new RectangleF(0, 0, 827, 1169);
+var smartPair = new SheetLayout(2, options with { Mode = LayoutMode.Two });
+var tall = new SizeF(827, 1169);
+var wide = new SizeF(1169, 827);
+var tallPlan = smartPair.BestFit(0, _ => tall, FitPaper);
+var widePlan = smartPair.BestFit(0, _ => wide, FitPaper);
+Check(tallPlan.Landscape && smartPair.Place(0, FitPaper(true), true, tallPlan.FrontGrid)[1].Bounds.X > 0,
+    "best fit puts two portrait pages side by side on landscape paper");
+Check(!widePlan.Landscape && smartPair.Place(0, FitPaper(false), false, widePlan.FrontGrid)[1].Bounds.Y > 0,
+    "best fit stacks two landscape pages on portrait paper");
+var mixA = smartPair.BestFit(0, i => i == 0 ? tall : wide, FitPaper);
+var mixB = smartPair.BestFit(0, i => i == 0 ? wide : tall, FitPaper);
+Check(mixA == mixB, "mixed orientation fit is independent of input order");
+var smartDuplex = new SheetLayout(4, options with { Mode = LayoutMode.Two, Duplex = true });
+var duplexPlan = smartDuplex.BestFit(0, i => i < 2 ? tall : wide, FitPaper);
+Check(duplexPlan == smartDuplex.BestFit(1, i => i < 2 ? tall : wide, FitPaper),
+    "front and back resolve the same sheet plan");
+var backDominates = new SheetLayout(4, options with { Mode = LayoutMode.Two, Duplex = true });
+Check(backDominates.BestFit(0, i => i == 0 ? tall : wide, FitPaper).Landscape == false,
+    "the back and second front page influence the orientation");
+var asymmetricSmart = new SheetLayout(3, options with { Mode = LayoutMode.OnePlusTwo });
+Check(asymmetricSmart.BestFit(0, i => i == 0 ? tall : wide, FitPaper) ==
+    asymmetricSmart.BestFit(1, i => i == 0 ? tall : wide, FitPaper), "1+2 evaluates both sides");
+Check(!portraitPair.BestFit(0, _ => tall, FitPaper).Landscape, "explicit paper orientation wins");
+Check(across.BestFit(0, _ => wide, FitPaper).Landscape, "fixed across preset wins");
+foreach (var (mode, count) in new[] { (LayoutMode.Four, 4), (LayoutMode.Eight, 8) })
+{
+    var smart = new SheetLayout(count, options with { Mode = mode });
+    var plan = smart.BestFit(0, _ => wide, FitPaper);
+    var slots = smart.Place(0, FitPaper(plan.Landscape), plan.Landscape, plan.FrontGrid);
+    Check(slots.Select(s => s.PageIndex).SequenceEqual(Enumerable.Range(0, count)), "smart grid preserves page order");
+    Check(slots.All(s => FitPaper(plan.Landscape).Contains(s.Bounds)), "smart grid remains printable");
+}
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

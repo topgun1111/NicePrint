@@ -76,23 +76,30 @@ internal static class PhysicalPrinter
                 job.PrinterSettings.Duplex = duplex;
 
             int side = 0;
-            // Validate all side geometries before opening the destination spool job.
-            var firstLandscape = SheetRenderer.IsLandscape(source, layout, 0);
-            ConfigurePage(job.DefaultPageSettings, job.PrinterSettings, paper, firstLandscape, tray);
-            var firstArea = Describe(job.DefaultPageSettings);
-            bool mayMix = !options.IsBooklet && (options.Orientation == SheetOrientation.Auto || options.IsBypass);
-            PaperArea? otherArea = null;
+            // Resolve and validate all sheet plans before opening the spool job.
+            // Reuse both driver measurements across the job, and compute each
+            // physical sheet only once (front and back share its orientation).
+            var areas = new Dictionary<bool, PaperArea>();
+            PaperArea MeasureArea(bool landscape)
+            {
+                if (!areas.TryGetValue(landscape, out var area))
+                    areas[landscape] = area = Measure(queue, paper, landscape, tray);
+                return area;
+            }
+            var plans = new SheetPlan[layout.SideCount];
             for (int i = 0; i < layout.SideCount; i++)
             {
-                bool landscape = mayMix ? SheetRenderer.IsLandscape(source, layout, i) : firstLandscape;
-                var area = landscape == firstLandscape ? firstArea : otherArea ??= Measure(queue, paper, landscape, tray);
-                layout.Place(i, area.Printable, landscape);
+                int first = layout.OrientationSide(i);
+                var plan = plans[i] = first == i
+                    ? SheetRenderer.Plan(source, layout, i, landscape => MeasureArea(landscape).Printable)
+                    : plans[first];
+                layout.Place(i, MeasureArea(plan.Landscape).Printable, plan.Landscape, plan.GridFor(i, first));
             }
 
+            ConfigurePage(job.DefaultPageSettings, job.PrinterSettings, paper, plans[0].Landscape, tray);
             job.QueryPageSettings += (_, args) =>
             {
-                bool landscape = SheetRenderer.IsLandscape(source, layout, side);
-                ConfigurePage(args.PageSettings, job.PrinterSettings, paper, landscape, tray);
+                ConfigurePage(args.PageSettings, job.PrinterSettings, paper, plans[side].Landscape, tray);
             };
             job.PrintPage += (_, args) =>
             {
@@ -104,7 +111,8 @@ internal static class PhysicalPrinter
                     // The driver starts at the printable area's origin. The preview uses the paper's origin.
                     graphics.TranslateTransform(-area.X, -area.Y);
                     SheetRenderer.Draw(graphics, source, layout, options, side, area,
-                        args.PageSettings.Landscape, Math.Min(300, Math.Max(graphics.DpiX, graphics.DpiY)));
+                        args.PageSettings.Landscape, Math.Min(300, Math.Max(graphics.DpiX, graphics.DpiY)),
+                        arrangement: plans[side].GridFor(side, layout.OrientationSide(side)));
                 }
                 finally { graphics.Restore(state); }
                 args.HasMorePages = ++side < layout.SideCount;

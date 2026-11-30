@@ -48,6 +48,10 @@ public sealed record LayoutOptions(
 }
 
 public readonly record struct PageSlot(int PageIndex, RectangleF Bounds);
+public sealed record SheetPlan(bool Landscape, PageGrid? FrontGrid = null, PageGrid? BackGrid = null)
+{
+    public PageGrid? GridFor(int side, int firstSide) => side == firstSide ? FrontGrid : BackGrid;
+}
 
 public sealed class SheetLayout(int pageCount, LayoutOptions options)
 {
@@ -123,7 +127,86 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         };
     }
 
-    public PageSlot[] Place(int side, RectangleF area, bool landscape)
+    // Auto chooses the orientation of a physical sheet and, where the layout is
+    // flexible, the arrangement of each side. Source page sizes are not rotated here.
+    public SheetPlan BestFit(int side, Func<int, SizeF> pageSize, Func<bool, RectangleF> printable)
+    {
+        int firstSide = OrientationSide(side);
+        int end = Math.Min(SideCount, firstSide + (options.UsesDuplex ? 2 : 1));
+        if (options.IsBooklet || options.IsBypass || options.Orientation != SheetOrientation.Auto ||
+            options.Mode is LayoutMode.TwoAcross or LayoutMode.TwoStacked)
+        {
+            int first = PageIndexes(firstSide).FirstOrDefault(i => i >= 0, -1);
+            return new SheetPlan(IsLandscape(first < 0 ? SizeF.Empty : pageSize(first)));
+        }
+
+        var sizes = Enumerable.Range(firstSide, end - firstSide).SelectMany(PageIndexes)
+            .Where(i => i >= 0).Distinct().ToDictionary(i => i, pageSize);
+        SheetPlan? best = null;
+        double bestScore = -1;
+        foreach (bool landscape in new[] { false, true })
+        {
+            RectangleF area = printable(landscape);
+            double score = 0;
+            PageGrid? front = null, back = null;
+            for (int current = firstSide; current < end; current++)
+            {
+                double sideScore = -1;
+                PageGrid? selected = null;
+                foreach (var grid in CandidateGrids(current, landscape))
+                {
+                    double occupied = 0;
+                    foreach (var slot in Place(current, area, landscape, grid))
+                    {
+                        if (slot.PageIndex < 0) continue;
+                        var fitted = PrintGeometry.Fit(sizes[slot.PageIndex], slot.Bounds);
+                        occupied += (double)fitted.Width * fitted.Height;
+                    }
+                    // Prefer the conventional arrangement on an effective tie.
+                    if (occupied > sideScore + .01)
+                    {
+                        sideScore = occupied;
+                        selected = grid;
+                    }
+                }
+                score += Math.Max(0, sideScore);
+                if (current == firstSide) front = selected;
+                else back = selected;
+            }
+            if (score > bestScore + .01)
+            {
+                bestScore = score;
+                best = new SheetPlan(landscape, front, back);
+            }
+        }
+        return best ?? new SheetPlan(false);
+    }
+
+    private IEnumerable<PageGrid?> CandidateGrids(int side, bool landscape)
+    {
+        // Null retains the existing grid rules, including fixed custom grids.
+        yield return null;
+        int capacity = options.Mode switch
+        {
+            LayoutMode.Two => 2,
+            LayoutMode.Four => 4,
+            LayoutMode.Eight => 8,
+            LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo =>
+                side % 2 == 0 ? options.PagesPerSide : options.BackCapacity,
+            _ => 1
+        };
+        if (capacity == 2)
+            yield return landscape ? new PageGrid(1, 2) : new PageGrid(2, 1);
+        else if (capacity == 4)
+        {
+            yield return new PageGrid(4, 1);
+            yield return new PageGrid(1, 4);
+        }
+        else if (capacity == 8)
+            yield return landscape ? new PageGrid(2, 4) : new PageGrid(4, 2);
+    }
+
+    public PageSlot[] Place(int side, RectangleF area, bool landscape, PageGrid? arrangement = null)
     {
         int[] indexes = PageIndexes(side);
         float gutter = options.IsBypass ? 0 : options.Gutter;
@@ -137,7 +220,8 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         }
 
         var grid = options.IsCustom && options.UsesDuplex && side % 2 != 0 ? options.Back : options.Front;
-        (int columns, int rows) = options.IsCustom ? (grid.Columns, grid.Rows) : options.Mode switch
+        (int columns, int rows) = arrangement is not null ? (arrangement.Columns, arrangement.Rows) :
+            options.IsCustom ? (grid.Columns, grid.Rows) : options.Mode switch
         {
             LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo =>
                 (side % 2 == 0 ? options.PagesPerSide : options.BackCapacity) == 1 ? (1, 1) : landscape ? (2, 1) : (1, 2),
