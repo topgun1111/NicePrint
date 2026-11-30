@@ -168,6 +168,32 @@ Check(workspace[2].QuarterTurns == 1 && workspace[2].SourceIndex == workspace[1]
 for (int turn = 0; turn < 3; turn++) workspace.Rotate(1);
 Check(workspace[1].QuarterTurns == 0 && workspace[2].QuarterTurns == 1, "rotation wraps independently");
 
+foreach (var preset in new[] { LayoutMode.TwoPlusOne, LayoutMode.OnePlusTwo })
+{
+    int firstCapacity = preset == LayoutMode.TwoPlusOne ? 2 : 1;
+    for (int count = 1; count <= 12; count++)
+    {
+        var asymmetric = new SheetLayout(count, options with { Mode = preset, Duplex = false });
+        Check(asymmetric.SheetCount == (count + 2) / 3, "asymmetric preset requires duplex");
+        Check(Enumerable.Range(0, asymmetric.SideCount).SelectMany(asymmetric.PageIndexes)
+            .SequenceEqual(Enumerable.Range(0, count)), "asymmetric preset preserves page sequence");
+        for (int side = 0; side < asymmetric.SideCount; side++)
+        {
+            int capacity = side % 2 == 0 ? firstCapacity : 3 - firstCapacity;
+            Check(asymmetric.PageIndexes(side).Length <= capacity, "preset side capacity");
+            foreach (int index in asymmetric.PageIndexes(side))
+                Check(asymmetric.SideForPage(index) == side, "preset reverse page lookup");
+            foreach (bool landscape in new[] { true, false })
+            {
+                var slots = asymmetric.Place(side, printable, landscape);
+                Check(slots[0].Bounds.Width == (capacity == 2 && landscape ? printable.Width / 2 : printable.Width)
+                    && slots[0].Bounds.Height == (capacity == 2 && !landscape ? printable.Height / 2 : printable.Height),
+                    "preset geometry follows paper orientation");
+            }
+        }
+    }
+}
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

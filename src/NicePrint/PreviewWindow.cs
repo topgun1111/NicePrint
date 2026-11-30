@@ -34,7 +34,8 @@ internal sealed partial class PreviewWindow : Window
     private readonly Button next = new() { Content = "Next" };
     private readonly ComboBox paper = CreateChoice("Paper size");
     private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up (automatic)",
-        "2 up — side by side (2×1)", "2 up — stacked (1×2)", "4 up", "8 up", "Booklet", "Custom");
+        "2 up — side by side (2×1)", "2 up — stacked (1×2)", "4 up", "8 up", "Booklet", "Custom",
+        "2+1 — two front, one back", "1+2 — one front, two back");
     private readonly ComboBox orientation = CreateChoice("Orientation", "Automatic", "Portrait", "Landscape");
     private readonly NumberBox gutter = CreateMargin("Gutter (mm)");
     private readonly NumberBox binding = CreateMargin("Binding margin (mm)");
@@ -78,6 +79,8 @@ internal sealed partial class PreviewWindow : Window
         this.session = session;
         Title = "NicePrint";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 850));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Maximize();
 
         printers.Header = "Output printer";
         sides.Header = "Sides";
@@ -86,6 +89,7 @@ internal sealed partial class PreviewWindow : Window
         copies.Header = "Copies";
         layoutMode.SelectedIndex = (int)LayoutMode.One;
         orientation.SelectedIndex = (int)SheetOrientation.Auto;
+        RestorePrintPreferences();
         SetPaperOptions([PhysicalPrinter.A4, PhysicalPrinter.Letter], hasPrinter: false);
         AutomationProperties.SetName(preview, "Document page preview");
 
@@ -109,10 +113,24 @@ internal sealed partial class PreviewWindow : Window
         printers.SelectionChanged += async (_, _) =>
         {
             if (!busy)
+            {
+                if (printers.SelectedItem is string selectedPrinter)
+                    SavePreference("Printer", selectedPrinter);
                 await RunAsync(UpdatePrinterAsync);
+            }
         };
-        foreach (var choice in new[] { paper, layoutMode, orientation, sides, frontColumns, frontRows, backColumns, backRows })
-            choice.SelectionChanged += async (_, _) => await RebuildIfIdleAsync();
+        paper.SelectionChanged += async (_, _) => await RebuildIfIdleAsync();
+        foreach (var choice in new[] { layoutMode, orientation, sides, frontColumns, frontRows, backColumns, backRows })
+            choice.SelectionChanged += async (_, _) =>
+            {
+                if (busy) return;
+                await RunAsync(async () =>
+                {
+                    EnsurePresetDuplex();
+                    SavePrintPreferences();
+                    await RebuildPreviewAsync();
+                });
+            };
         foreach (var margin in new[] { gutter, binding })
             margin.ValueChanged += async (_, _) => await RebuildIfIdleAsync();
         foreach (var check in new[] { borders, enlarge, grayscale, lighten, pageTags })
@@ -143,7 +161,10 @@ internal sealed partial class PreviewWindow : Window
     public void StartCapture()
     {
         if (session is null)
+        {
+            _ = RunAsync(RefreshPrintersAsync);
             return;
+        }
 
         status.Text = "Waiting for the Windows print job…";
         session.VirtualPrinterUIDataAvailable += OnJob;
@@ -345,17 +366,27 @@ internal sealed partial class PreviewWindow : Window
 
     private async Task RefreshPrintersAsync()
     {
-        var priorPrinter = printers.SelectedItem as string;
+        var priorPrinter = printers.SelectedItem as string ?? ReadPreference("Printer") as string;
         var available = await Task.Run(() => PrinterSettings.InstalledPrinters.Cast<string>()
             .Where(name => !PrintGeometry.IsNicePrintQueue(name))
             .Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
         printers.ItemsSource = available;
-        if (priorPrinter is not null && available.Contains(priorPrinter))
-            printers.SelectedItem = priorPrinter;
+        string? match = available.FirstOrDefault(name => string.Equals(name, priorPrinter, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+            printers.SelectedItem = match;
+        else if (priorPrinter is null)
+        {
+            string? defaultPrinter = await Task.Run(() => new PrinterSettings().PrinterName);
+            printers.SelectedItem = available.FirstOrDefault(name => string.Equals(name, defaultPrinter, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+            printers.SelectedIndex = -1;
 
         await UpdatePrinterAsync();
         if (available.Length == 0)
             status.Text = "Install an output printer in Windows, then refresh the list.";
+        else if (priorPrinter is not null && match is null)
+            status.Text = $"Saved printer unavailable: {priorPrinter}. Select an output printer.";
     }
 
     private async Task UpdatePrinterAsync()
@@ -382,6 +413,55 @@ internal sealed partial class PreviewWindow : Window
             paper.SelectedIndex = 0;
     }
 
+    private static bool IsAsymmetricPreset(LayoutMode mode) => mode is LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo;
+
+    private void EnsurePresetDuplex()
+    {
+        if (IsAsymmetricPreset((LayoutMode)layoutMode.SelectedIndex) && sides.SelectedIndex == 0)
+            sides.SelectedIndex = 1;
+    }
+
+    private static object? ReadPreference(string key)
+    {
+        try { return ApplicationData.Current.LocalSettings.Values.TryGetValue("NicePrint." + key, out var value) ? value : null; }
+        catch (Exception error) { System.Diagnostics.Trace.TraceWarning(error.Message); return null; }
+    }
+
+    private static void SavePreference(string key, object value)
+    {
+        try { ApplicationData.Current.LocalSettings.Values["NicePrint." + key] = value; }
+        catch (Exception error) { System.Diagnostics.Trace.TraceWarning(error.Message); }
+    }
+
+    private void RestorePrintPreferences()
+    {
+        if (ReadPreference("Layout") is string mode && Enum.TryParse<LayoutMode>(mode, out var parsed) && Enum.IsDefined(parsed))
+            layoutMode.SelectedIndex = (int)parsed;
+        void RestoreIndex(ComboBox control, string key)
+        {
+            if (ReadPreference(key) is int index && index >= 0 && index < control.Items.Count)
+                control.SelectedIndex = index;
+        }
+        RestoreIndex(sides, "Sides");
+        RestoreIndex(orientation, "Orientation");
+        RestoreIndex(frontColumns, "FrontColumns");
+        RestoreIndex(frontRows, "FrontRows");
+        RestoreIndex(backColumns, "BackColumns");
+        RestoreIndex(backRows, "BackRows");
+        EnsurePresetDuplex();
+    }
+
+    private void SavePrintPreferences()
+    {
+        SavePreference("Layout", ((LayoutMode)layoutMode.SelectedIndex).ToString());
+        SavePreference("Sides", sides.SelectedIndex);
+        SavePreference("Orientation", orientation.SelectedIndex);
+        SavePreference("FrontColumns", frontColumns.SelectedIndex);
+        SavePreference("FrontRows", frontRows.SelectedIndex);
+        SavePreference("BackColumns", backColumns.SelectedIndex);
+        SavePreference("BackRows", backRows.SelectedIndex);
+    }
+
     private Task RebuildIfIdleAsync() => busy ? Task.CompletedTask : RunAsync(() => RebuildPreviewAsync());
 
     private async Task RebuildPreviewAsync(int selectedPage = -1)
@@ -398,7 +478,7 @@ internal sealed partial class PreviewWindow : Window
         var mode = (LayoutMode)layoutMode.SelectedIndex;
         bool noLayout = mode == LayoutMode.Bypass;
         var options = new LayoutOptions(mode, (SheetOrientation)orientation.SelectedIndex,
-            mode == LayoutMode.Booklet || sides.SelectedIndex > 0,
+            mode == LayoutMode.Booklet || IsAsymmetricPreset(mode) || sides.SelectedIndex > 0,
             noLayout ? 0 : ReadMargin(gutter), noLayout ? 0 : ReadMargin(binding),
             borders.IsChecked == true, enlarge.IsChecked == true,
             grayscale.IsChecked == true, lighten.IsChecked == true, pageTags.IsChecked == true,

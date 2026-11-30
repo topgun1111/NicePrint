@@ -97,7 +97,7 @@ internal sealed partial class PreviewWindow
         foreach (var (label, mode) in new (string, LayoutMode)[] {
             ("1 up", LayoutMode.One), ("2 up", LayoutMode.Two), ("2 across", LayoutMode.TwoAcross),
             ("2 stacked", LayoutMode.TwoStacked), ("4 up", LayoutMode.Four), ("8 up", LayoutMode.Eight),
-            ("Booklet", LayoutMode.Booklet), ("Custom", LayoutMode.Custom) })
+            ("Booklet", LayoutMode.Booklet), ("2+1", LayoutMode.TwoPlusOne), ("1+2", LayoutMode.OnePlusTwo), ("Custom", LayoutMode.Custom) })
         {
             var item = new MenuFlyoutItem { Text = label };
             item.Click += (_, _) => { if (!busy) layoutMode.SelectedIndex = (int)mode; };
@@ -168,7 +168,8 @@ internal sealed partial class PreviewWindow
             ("Bypass", LayoutMode.Bypass), ("1 up", LayoutMode.One), ("2 up", LayoutMode.Two),
             ("2 up — side by side", LayoutMode.TwoAcross), ("2 up — stacked", LayoutMode.TwoStacked),
             ("4 up", LayoutMode.Four), ("8 up", LayoutMode.Eight), ("Booklet", LayoutMode.Booklet),
-            ("Custom", LayoutMode.Custom) })
+            ("2+1 — two front, one back", LayoutMode.TwoPlusOne),
+            ("1+2 — one front, two back", LayoutMode.OnePlusTwo), ("Custom", LayoutMode.Custom) })
         {
             var radio = new RadioButton { Content = label, GroupName = "NicePrintLayout", Tag = (int)mode, MinWidth = 0 };
             Compact(radio);
@@ -322,7 +323,7 @@ internal sealed partial class PreviewWindow
                 radio.IsEnabled = !busy;
             }
             duplexToggle.IsChecked = sides.SelectedIndex > 0 || layoutMode.SelectedIndex == (int)LayoutMode.Booklet;
-            duplexToggle.IsEnabled = sides.IsEnabled;
+            duplexToggle.IsEnabled = sides.IsEnabled && !IsAsymmetricPreset((LayoutMode)layoutMode.SelectedIndex);
             sides.Visibility = duplexToggle.IsChecked == true && layoutMode.SelectedIndex != (int)LayoutMode.Booklet
                 ? Visibility.Visible : Visibility.Collapsed;
             undoTool.IsEnabled = undo.IsEnabled;

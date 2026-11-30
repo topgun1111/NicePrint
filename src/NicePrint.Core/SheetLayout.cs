@@ -2,7 +2,7 @@ using System.Drawing;
 
 namespace NicePrint.Core;
 
-public enum LayoutMode { Bypass, One, Two, TwoAcross, TwoStacked, Four, Eight, Booklet, Custom }
+public enum LayoutMode { Bypass, One, Two, TwoAcross, TwoStacked, Four, Eight, Booklet, Custom, TwoPlusOne, OnePlusTwo }
 public enum SheetOrientation { Auto, Portrait, Landscape }
 
 public sealed record PageGrid
@@ -28,6 +28,10 @@ public sealed record LayoutOptions(
     public bool IsBooklet => Mode == LayoutMode.Booklet;
     public bool IsBypass => Mode == LayoutMode.Bypass;
     public bool IsCustom => Mode == LayoutMode.Custom;
+    public bool IsAsymmetricPreset => Mode is LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo;
+    public bool UsesDuplex => Duplex || IsAsymmetricPreset || IsBooklet;
+    public bool HasAsymmetricSides => IsAsymmetricPreset || (IsCustom && UsesDuplex);
+    public int BackCapacity => Mode switch { LayoutMode.TwoPlusOne => 1, LayoutMode.OnePlusTwo => 2, _ => Back.Capacity };
     public PageGrid Front => FrontGrid ?? new PageGrid(2, 1);
     public PageGrid Back => BackGrid ?? new PageGrid(1, 1);
 
@@ -36,6 +40,8 @@ public sealed record LayoutOptions(
         LayoutMode.Two or LayoutMode.TwoAcross or LayoutMode.TwoStacked or LayoutMode.Booklet => 2,
         LayoutMode.Four => 4,
         LayoutMode.Custom => Front.Capacity,
+        LayoutMode.TwoPlusOne => 2,
+        LayoutMode.OnePlusTwo => 1,
         LayoutMode.Eight => 8,
         _ => 1
     };
@@ -52,14 +58,14 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         if (layout.IsBooklet)
             return checked((int)(((long)pages + 3) / 4 * 2));
         int front = layout.PagesPerSide;
-        if (!layout.IsCustom || !layout.Duplex)
+        if (!layout.HasAsymmetricSides)
             return checked((int)(((long)pages + front - 1) / front));
-        int pagesPerSheet = front + layout.Back.Capacity;
+        int pagesPerSheet = front + layout.BackCapacity;
         int remainder = pages % pagesPerSheet;
         return pages / pagesPerSheet * 2 + (remainder > front ? 2 : remainder > 0 ? 1 : 0);
     }
 
-    public int SheetCount => options.Duplex ? SideCount / 2 + SideCount % 2 : SideCount;
+    public int SheetCount => options.UsesDuplex ? SideCount / 2 + SideCount % 2 : SideCount;
 
     // Negative indexes indicate the blank positions needed to complete a booklet.
     public int[] PageIndexes(int side)
@@ -75,9 +81,9 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         }
 
         int front = options.PagesPerSide;
-        int back = options.Back.Capacity;
+        int back = options.BackCapacity;
         bool backSide = side % 2 != 0;
-        bool asymmetric = options.IsCustom && options.Duplex;
+        bool asymmetric = options.HasAsymmetricSides;
         int first = asymmetric ? side / 2 * (front + back) + (backSide ? front : 0) : side * front;
         int capacity = asymmetric && backSide ? back : front;
         return Enumerable.Range(first, Math.Min(pageCount - first, capacity)).ToArray();
@@ -90,13 +96,13 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         if (options.IsBooklet)
             return (int)Math.Min(page, (long)SideCount * 2 - 1 - page);
         int front = options.PagesPerSide;
-        if (!options.IsCustom || !options.Duplex)
+        if (!options.HasAsymmetricSides)
             return page / front;
-        int pagesPerSheet = front + options.Back.Capacity;
+        int pagesPerSheet = front + options.BackCapacity;
         return page / pagesPerSheet * 2 + (page % pagesPerSheet >= front ? 1 : 0);
     }
 
-    public int OrientationSide(int side) => options.Duplex ? side & ~1 : side;
+    public int OrientationSide(int side) => options.UsesDuplex ? side & ~1 : side;
 
     public bool IsLandscape(SizeF firstPage)
     {
@@ -109,6 +115,7 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
             SheetOrientation.Landscape => true,
             _ when options.Mode == LayoutMode.TwoAcross => true,
             _ when options.Mode == LayoutMode.TwoStacked => false,
+            _ when options.IsAsymmetricPreset => firstPage.Height >= firstPage.Width,
             _ when options.IsCustom => firstPage.Width * options.Front.Columns > firstPage.Height * options.Front.Rows,
             _ => options.PagesPerSide is 2 or 8
                 ? firstPage.Height >= firstPage.Width
@@ -125,13 +132,15 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
             gutter += 2 * binding;
         else
         {
-            bool back = options.Duplex && side % 2 != 0;
+            bool back = options.UsesDuplex && side % 2 != 0;
             area = new RectangleF(area.X + (back ? 0 : binding), area.Y, area.Width - binding, area.Height);
         }
 
-        var grid = options.IsCustom && options.Duplex && side % 2 != 0 ? options.Back : options.Front;
+        var grid = options.IsCustom && options.UsesDuplex && side % 2 != 0 ? options.Back : options.Front;
         (int columns, int rows) = options.IsCustom ? (grid.Columns, grid.Rows) : options.Mode switch
         {
+            LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo =>
+                (side % 2 == 0 ? options.PagesPerSide : options.BackCapacity) == 1 ? (1, 1) : landscape ? (2, 1) : (1, 2),
             LayoutMode.TwoAcross => (2, 1),
             LayoutMode.TwoStacked => (1, 2),
             LayoutMode.Two or LayoutMode.Booklet => landscape ? (2, 1) : (1, 2),
