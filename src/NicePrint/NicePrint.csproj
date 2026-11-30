@@ -18,6 +18,7 @@
     <PublishTrimmed>false</PublishTrimmed>
     <PublishReadyToRun>false</PublishReadyToRun>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/NicePrint.ico</ApplicationIcon>
     <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
@@ -27,6 +28,7 @@
     <ProjectReference Include="../NicePrint.Capture/NicePrint.Capture.csproj" />
     <ProjectReference Include="../NicePrint.Core/NicePrint.Core.csproj" />
     <Content Include="Assets/*.png;Config/PrinterCapabilities.xml" />
+    <Content Include="Assets/NicePrint.ico" CopyToOutputDirectory="PreserveNewest" />
     <PRIResource Include="Strings/en-US/Resources.resw" />
     <AppxManifest Include="Package.appxmanifest" />
     <Manifest Include="app.manifest" />

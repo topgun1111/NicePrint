@@ -44,7 +44,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
           try {
-            foreach ($name in @('NicePrint.exe', 'WinRT.Host.dll', 'WinRT.Host.Shim.dll', 'WinRT.Host.runtimeconfig.json', 'NicePrint.Capture.dll', 'NicePrint.Capture.winmd', 'NicePrint.Core.dll', 'resources.pri', 'Config/PrinterCapabilities.xml')) {
+            foreach ($name in @('NicePrint.exe', 'Assets/NicePrint.ico', 'WinRT.Host.dll', 'WinRT.Host.Shim.dll', 'WinRT.Host.runtimeconfig.json', 'NicePrint.Capture.dll', 'NicePrint.Capture.winmd', 'NicePrint.Core.dll', 'resources.pri', 'Config/PrinterCapabilities.xml')) {
               if (-not ($archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -ieq $name })) {
                 throw "The MSIX is missing $name."
               }

@@ -47,8 +47,8 @@ internal sealed partial class PreviewWindow : Window
     private readonly ComboBox frontRows = GridDimension("Rows", 1);
     private readonly ComboBox backColumns = GridDimension("Columns", 1);
     private readonly ComboBox backRows = GridDimension("Rows", 1);
-    private readonly StackPanel frontGrid = new() { Spacing = 7 };
-    private readonly StackPanel backGrid = new() { Spacing = 7 };
+    private readonly StackPanel frontGrid = new() { Spacing = 3 };
+    private readonly StackPanel backGrid = new() { Spacing = 3 };
     private readonly PageWorkspace<PreviewDocument> source = new();
     private readonly ListView pages = new() { SelectionMode = ListViewSelectionMode.Single };
     private readonly Button moveUp = new() { Content = "Move up" };
@@ -76,6 +76,11 @@ internal sealed partial class PreviewWindow : Window
     {
         this.session = session;
         Title = "NicePrint";
+        try
+        {
+            AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "NicePrint.ico"));
+        }
+        catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Window icon: {0}", error.Message); }
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 850));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.Maximize();
@@ -294,7 +299,7 @@ internal sealed partial class PreviewWindow : Window
 
     private UIElement CreatePagePanel()
     {
-        var panel = new Grid { Padding = new Thickness(4), RowSpacing = 5 };
+        var panel = new Grid { Padding = new Thickness(3), RowSpacing = 2 };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition());
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -304,12 +309,12 @@ internal sealed partial class PreviewWindow : Window
         Grid.SetRow(pages, 1);
         panel.Children.Add(pages);
 
-        var moves = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var moves = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
         moves.Children.Add(moveUp);
         moves.Children.Add(moveDown);
-        var edits = new StackPanel { Spacing = 6 };
+        var edits = new StackPanel { Spacing = 2 };
         edits.Children.Add(moves);
-        var deletion = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var deletion = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
         deletion.Children.Add(remove);
         deletion.Children.Add(undo);
         edits.Children.Add(deletion);

@@ -35,8 +35,23 @@ internal sealed partial class PreviewWindow
     private static void Compact(Control control)
     {
         control.FontSize = 12;
-        control.MinHeight = 24;
-        if (control is Button) control.Padding = new Thickness(5, 2, 5, 2);
+        control.MinHeight = 0;
+        if (control is CheckBox || control is RadioButton)
+        {
+            control.Height = 22;
+            control.Padding = new Thickness(0);
+            control.Margin = new Thickness(0);
+        }
+        else if (control is Button)
+        {
+            control.Height = 24;
+            control.Padding = new Thickness(4, 1, 4, 1);
+        }
+        else
+        {
+            control.MinHeight = 25;
+            control.Padding = new Thickness(4, 2, 4, 2);
+        }
     }
 
     private static void Tool(Button button, string glyph, string label, SolidColorBrush? ink = null)
@@ -128,11 +143,11 @@ internal sealed partial class PreviewWindow
         root.Children.Add(middle);
 
         var side = new Grid { Background = ClassicBrush(248, 248, 248) };
-        side.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+        side.RowDefinitions.Add(new RowDefinition { Height = new GridLength(25) });
         side.RowDefinitions.Add(new RowDefinition());
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
         side.Children.Add(tabs);
-        var layoutPanel = new StackPanel { Spacing = 2, Padding = new Thickness(5) };
+        var layoutPanel = new StackPanel { Spacing = 0, Padding = new Thickness(3) };
         printers.Header = null;
         Compact(printers);
         var printerRow = new Grid { ColumnSpacing = 3 };
@@ -158,11 +173,11 @@ internal sealed partial class PreviewWindow
         copyRow.Children.Add(new TextBlock { Text = "Copies:", VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
         copyRow.Children.Add(copies);
         layoutPanel.Children.Add(copyRow);
-        var table = new StackPanel { Spacing = 3 };
+        var table = new StackPanel { Spacing = 1 };
         table.Children.Add(new TextBlock { Text = "Name / Pages", FontSize = 11 });
         table.Children.Add(jobTable);
         layoutPanel.Children.Add(new Border { BorderBrush = ClassicBrush(190, 190, 190), BorderThickness = new Thickness(1),
-            Background = ClassicBrush(255, 255, 255), Padding = new Thickness(4), MinHeight = 60, Child = table });
+            Background = ClassicBrush(255, 255, 255), Padding = new Thickness(3), MinHeight = 40, Child = table });
 
         foreach (var (label, mode) in new (string, LayoutMode)[] {
             ("Bypass", LayoutMode.Bypass), ("1 up", LayoutMode.One), ("2 up", LayoutMode.Two),
@@ -196,7 +211,7 @@ internal sealed partial class PreviewWindow
         layoutSummary.FontSize = 11;
         layoutPanel.Children.Add(layoutSummary);
 
-        var notesPanel = new StackPanel { Padding = new Thickness(6), Spacing = 7 };
+        var notesPanel = new StackPanel { Padding = new Thickness(3), Spacing = 3 };
         notesPanel.Children.Add(new TextBlock { Text = "Note on selected page", FontSize = 12 });
         Compact(note);
         Compact(applyNote);
@@ -215,8 +230,8 @@ internal sealed partial class PreviewWindow
             ("Notes", new ScrollViewer { Content = notesPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }) })
         {
             int index = tabButtons.Count;
-            var button = new Button { Content = label, FontSize = 12, Padding = new Thickness(8, 2, 8, 2),
-                MinHeight = 24, MinWidth = 0, CornerRadius = new CornerRadius(0) };
+            var button = new Button { Content = label, FontSize = 12, Padding = new Thickness(6, 1, 6, 1),
+                MinHeight = 22, MinWidth = 0, CornerRadius = new CornerRadius(0) };
             button.Click += (_, _) => ShowClassicTab(index);
             tabButtons.Add(button);
             tabPanels.Add(panel);
