@@ -2,7 +2,7 @@ using System.Drawing;
 
 namespace NicePrint.Core;
 
-public enum LayoutMode { Bypass, One, Two, Four, Eight, Booklet, Custom }
+public enum LayoutMode { Bypass, One, Two, TwoAcross, TwoStacked, Four, Eight, Booklet, Custom }
 public enum SheetOrientation { Auto, Portrait, Landscape }
 
 public sealed record PageGrid
@@ -33,7 +33,7 @@ public sealed record LayoutOptions(
 
     public int PagesPerSide => Mode switch
     {
-        LayoutMode.Two or LayoutMode.Booklet => 2,
+        LayoutMode.Two or LayoutMode.TwoAcross or LayoutMode.TwoStacked or LayoutMode.Booklet => 2,
         LayoutMode.Four => 4,
         LayoutMode.Custom => Front.Capacity,
         LayoutMode.Eight => 8,
@@ -107,6 +107,8 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         {
             SheetOrientation.Portrait => false,
             SheetOrientation.Landscape => true,
+            _ when options.Mode == LayoutMode.TwoAcross => true,
+            _ when options.Mode == LayoutMode.TwoStacked => false,
             _ when options.IsCustom => firstPage.Width * options.Front.Columns > firstPage.Height * options.Front.Rows,
             _ => options.PagesPerSide is 2 or 8
                 ? firstPage.Height >= firstPage.Width
@@ -128,11 +130,13 @@ public sealed class SheetLayout(int pageCount, LayoutOptions options)
         }
 
         var grid = options.IsCustom && options.Duplex && side % 2 != 0 ? options.Back : options.Front;
-        (int columns, int rows) = options.IsCustom ? (grid.Columns, grid.Rows) : options.PagesPerSide switch
+        (int columns, int rows) = options.IsCustom ? (grid.Columns, grid.Rows) : options.Mode switch
         {
-            2 => landscape ? (2, 1) : (1, 2),
-            4 => (2, 2),
-            8 => landscape ? (4, 2) : (2, 4),
+            LayoutMode.TwoAcross => (2, 1),
+            LayoutMode.TwoStacked => (1, 2),
+            LayoutMode.Two or LayoutMode.Booklet => landscape ? (2, 1) : (1, 2),
+            LayoutMode.Four => (2, 2),
+            LayoutMode.Eight => landscape ? (4, 2) : (2, 4),
             _ => (1, 1)
         };
         float width = (area.Width - (columns - 1) * gutter) / columns;

@@ -33,7 +33,8 @@ internal sealed class PreviewWindow : Window
     private readonly Button previous = new() { Content = "Previous" };
     private readonly Button next = new() { Content = "Next" };
     private readonly ComboBox paper = CreateChoice("Paper size");
-    private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up", "4 up", "8 up", "Booklet", "Custom");
+    private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up (automatic)",
+        "2 up — side by side (2×1)", "2 up — stacked (1×2)", "4 up", "8 up", "Booklet", "Custom");
     private readonly ComboBox orientation = CreateChoice("Orientation", "Automatic", "Portrait", "Landscape");
     private readonly NumberBox gutter = CreateMargin("Gutter (mm)");
     private readonly NumberBox binding = CreateMargin("Binding margin (mm)");

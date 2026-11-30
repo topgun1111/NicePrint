@@ -53,6 +53,19 @@ catch (InvalidOperationException error) when (error.Message.StartsWith("The gutt
 {
     checks++;
 }
+var across = new SheetLayout(5, options with { Mode = LayoutMode.TwoAcross, Duplex = true });
+var vertical = new SheetLayout(5, options with { Mode = LayoutMode.TwoStacked, Duplex = true });
+Check(across.IsLandscape(new SizeF(200, 100)), "side-by-side preset defaults to landscape");
+Check(!vertical.IsLandscape(new SizeF(100, 200)), "stacked preset defaults to portrait");
+Check(across.Place(0, printable, false)[1].Bounds == new RectangleF(105, 10, 100, 100),
+    "side-by-side preset keeps columns on portrait paper");
+Check(vertical.Place(1, printable, true)[1].Bounds == new RectangleF(5, 60, 200, 50),
+    "stacked preset keeps rows on the landscape back");
+Check(across.SideCount == 3 && vertical.SideCount == 3 && across.PageIndexes(2).SequenceEqual(new[] { 4 }),
+    "both presets accept an odd final page");
+Check(!new SheetLayout(2, options with { Mode = LayoutMode.TwoAcross, Orientation = SheetOrientation.Portrait })
+    .IsLandscape(new SizeF(100, 200)), "explicit orientation overrides the preset default");
+
 var custom = options with { Mode = LayoutMode.Custom, Duplex = true,
     FrontGrid = new PageGrid(2, 1), BackGrid = new PageGrid(1, 1) };
 var twoFrontOneBack = new SheetLayout(8, custom);
