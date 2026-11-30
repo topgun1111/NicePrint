@@ -70,7 +70,31 @@ internal static class PayloadHashes
         }
         if (-not $queue) { throw 'Setup installed the app, but Windows did not expose the NicePrint queue.' }
         Write-Host "Setup installed $($app.PackageFullName) and registered $($queue.Name)."
-        & (Join-Path $PSScriptRoot 'Test-NicePrintStartup.ps1') -PackageFamilyName $app.PackageFamilyName
+        $startupScript = Join-Path $PSScriptRoot 'Test-NicePrintStartup.ps1'
+        & $startupScript -PackageFamilyName $app.PackageFamilyName
+
+        # Exercise a real version upgrade with an older NicePrint preview still open.
+        Remove-AppxPackage -Package $app.PackageFullName
+        $fixture = Join-Path $env:RUNNER_TEMP 'NicePrint-upgrade-fixture.msix'
+        if (-not (Test-Path -LiteralPath $fixture)) { throw 'The signed upgrade fixture is missing.' }
+        Add-AppxPackage -Path $fixture
+        $old = Get-AppxPackage -Name 'topgun1111.NicePrint'
+        if (-not $old -or $old.Version -ge [version]$number) { throw 'The upgrade fixture must be an older version.' }
+        # Reuse the activation type already loaded by the first smoke test.
+        $oldProcessId = & $startupScript -PackageFamilyName $old.PackageFamilyName -LeaveRunning
+        try {
+            if (-not (Get-Process -Id $oldProcessId -ErrorAction SilentlyContinue)) { throw 'The older preview must be running during upgrade.' }
+            $upgrade = Start-Process -FilePath $setup -ArgumentList '--quiet','--close-running' -Wait -PassThru
+            Get-Content (Join-Path $env:TEMP 'NicePrint-Setup.log') -ErrorAction SilentlyContinue
+            if ($upgrade.ExitCode) { throw "Running-app upgrade returned $($upgrade.ExitCode)." }
+            $app = Get-AppxPackage -Name 'topgun1111.NicePrint'
+            if (-not $app -or $app.Version -ne [version]$number) { throw 'Upgrade did not register the expected version.' }
+            if (Get-Process -Id $oldProcessId -ErrorAction SilentlyContinue) { throw 'The old preview survived the upgrade.' }
+            Write-Host "Setup upgraded the running NicePrint package to $($app.Version)."
+            & $startupScript -PackageFamilyName $app.PackageFamilyName
+        } finally {
+            Stop-Process -Id $oldProcessId -ErrorAction SilentlyContinue
+        }
     }
     finally {
         Get-AppxPackage -Name 'topgun1111.NicePrint' | Remove-AppxPackage

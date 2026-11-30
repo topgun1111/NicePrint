@@ -21,6 +21,8 @@ Run the dependency-free core checks with `dotnet run --project tests/NicePrint.T
 
 On Windows 11 24H2 or newer (x64), download **NicePrint-Setup-…-x64.exe** from the [GitHub prerelease](https://github.com/topgun1111/NicePrint/releases), run it normally and approve the administrator prompt. Setup requires that approval to add the bundled NicePrint preview certificate to **Local Machine → Trusted People** and to install the bundled Microsoft .NET 10 Runtime if needed. NicePrint itself is installed for the Windows account that launched Setup. The Setup executable is unsigned and may appear as an unknown publisher in Windows. Compare its SHA-256 hash with the release's SHA256SUMS.txt before running it.
 
+For upgrades, Setup first tries to install without closing anything. If Windows reports NicePrint is in use, approve the prompt to close NicePrint only and retry, or decline to preserve any unsaved preview edits. No printer service restart or uninstall is needed for the normal update path. Setup writes technical diagnostics to `%TEMP%\NicePrint-Setup.log` instead of displaying raw PowerShell output. Unattended upgrades may explicitly pass `--quiet --close-running` to allow closing the target package.
+
 The MSIX and matching certificate are also included for manual deployment. That path requires the matching certificate in **Local Machine → Trusted People** and the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). To remove NicePrint, use **Settings → Apps → Installed apps**. The preview certificate can be removed from Trusted People after uninstalling.
 
 ### Desktop smoke test

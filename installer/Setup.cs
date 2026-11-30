@@ -20,8 +20,9 @@ internal static class Setup
     {
         bool quiet = Array.IndexOf(args, "--quiet") >= 0;
         bool prerequisitesOnly = Array.IndexOf(args, "--prerequisites") >= 0;
+        bool closeRunning = Array.IndexOf(args, "--close-running") >= 0;
         if (quiet || prerequisitesOnly)
-            return Install(quiet, prerequisitesOnly, null);
+            return Install(quiet, prerequisitesOnly, null, closeRunning ? (Func<bool>)(() => true) : null, null);
 
         Application.EnableVisualStyles();
         using (var window = new Form
@@ -39,18 +40,28 @@ internal static class Setup
             window.Controls.Add(status);
             window.Controls.Add(bar);
             int result = 1;
+            string finalMessage = null;
+            bool finalError = false;
             window.Shown += async delegate
             {
                 var progress = new Progress<string>(message => status.Text = message);
-                result = await Task.Run(() => Install(false, false, progress));
+                result = await Task.Run(() => Install(false, false, progress,
+                    () => (bool)window.Invoke(new Func<bool>(() =>
+                        MessageBox.Show(window,
+                            "NicePrint is still in use. Close its open previews and background components to finish updating? Unsaved preview edits may be lost.",
+                            Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)),
+                    (message, error) => { finalMessage = message; finalError = error; }));
                 window.Close();
             };
             Application.Run(window);
+            if (finalMessage != null)
+                MessageBox.Show(finalMessage, Title, MessageBoxButtons.OK,
+                    finalError ? MessageBoxIcon.Error : MessageBoxIcon.Information);
             return result;
         }
     }
 
-    private static int Install(bool quiet, bool prerequisitesOnly, IProgress<string> progress)
+    private static int Install(bool quiet, bool prerequisitesOnly, IProgress<string> progress, Func<bool> confirmClose, Action<string, bool> notify)
     {
         try
         {
@@ -88,23 +99,23 @@ internal static class Setup
 
             if (progress != null)
                 progress.Report("Installing NicePrint and its virtual printer…");
-            InstallPackage();
-            Report("NicePrint was installed. Choose NicePrint in the Windows print dialog.", false, quiet);
+            InstallPackage(progress, confirmClose);
+            Report("NicePrint was installed. Choose NicePrint in the Windows print dialog.", false, quiet, notify);
             return 0;
         }
         catch (Win32Exception error)
         {
             if (error.NativeErrorCode == 1223)
             {
-                Report("Setup was canceled before administrator approval.", true, quiet);
+                Report("Setup was canceled before administrator approval.", true, quiet, notify);
                 return 2;
             }
-            Report(error.Message, true, quiet);
+            Report(error.Message, true, quiet, notify);
             return 1;
         }
         catch (Exception error)
         {
-            Report(error.Message, true, quiet);
+            Report(error.Message, true, quiet, notify);
             return 1;
         }
     }
@@ -168,33 +179,65 @@ internal static class Setup
         return false;
     }
 
-    private static void InstallPackage()
+    private static void InstallPackage(IProgress<string> progress, Func<bool> confirmClose)
     {
         WithPayload("NicePrint.msix", PayloadHashes.Package, delegate(string package)
         {
-            string quotedPath = "'" + package.Replace("'", "''") + "'";
-            string command = "$ErrorActionPreference = 'Stop'; try { " +
-                "Add-AppxPackage -Path " + quotedPath + "; " +
-                "$app = Get-AppxPackage -Name 'topgun1111.NicePrint'; " +
-                "if (-not $app -or $app.Version -ne [version]'" + PayloadHashes.Version + "') " +
-                "{ throw 'Windows did not register the expected NicePrint package.' }; exit 0 " +
-                "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
-            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
-            string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-            var install = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -EncodedCommand " + encoded)
+            string error = DeployPackage(package, false);
+            if (error == null)
+                return;
+
+            if (error.IndexOf("0x80073D02", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true
-            };
-            using (var process = Process.Start(install))
-            {
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (process.ExitCode != 0)
-                    throw new InvalidOperationException("Windows could not install NicePrint. " + error.Trim());
+                if (confirmClose == null || !confirmClose())
+                    throw new InvalidOperationException("NicePrint is still in use (0x80073D02). Close its previews and run Setup again. Your existing installation was not removed.");
+
+                if (progress != null)
+                    progress.Report("Closing NicePrint and retrying the update…");
+                // Windows shuts down only processes belonging to this package, not dependencies or other printers.
+                error = DeployPackage(package, true);
+                if (error == null)
+                    return;
             }
+
+            if (error.IndexOf("0x80073D02", StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new InvalidOperationException("Windows still reports NicePrint in use (0x80073D02). Finish any active NicePrint jobs, close the app, and retry. If necessary restart Windows. Details: " + LogFile);
+
+            var code = System.Text.RegularExpressions.Regex.Match(error, @"0x[0-9a-fA-F]{8}");
+            throw new InvalidOperationException("Windows could not install NicePrint" +
+                (code.Success ? " (" + code.Value + ")" : "") +
+                ". Technical details were saved to: " + LogFile);
         });
+    }
+
+    private static string DeployPackage(string package, bool closeTarget)
+    {
+        string quotedPath = "'" + package.Replace("'", "''") + "'";
+        string command = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { " +
+            "Add-AppxPackage -Path " + quotedPath + (closeTarget ? " -ForceTargetApplicationShutdown" : "") + "; " +
+            "$app = Get-AppxPackage -Name 'topgun1111.NicePrint'; " +
+            "if (-not $app -or $app.Version -ne [version]'" + PayloadHashes.Version + "') " +
+            "{ throw 'Windows did not register the expected NicePrint package.' }; exit 0 " +
+            "} catch { [Console]::Error.WriteLine(('HRESULT 0x{0:X8}: {1}' -f $_.Exception.HResult, $_.Exception.Message)); exit 1 }";
+        string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
+        string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        var install = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -EncodedCommand " + encoded)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+        using (var process = Process.Start(install))
+        {
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            process.WaitForExit();
+            string output = outputTask.GetAwaiter().GetResult();
+            string error = errorTask.GetAwaiter().GetResult();
+            WriteLog("MSIX deployment (close target=" + closeTarget + ", exit=" + process.ExitCode + "): " + output + Environment.NewLine + error);
+            return process.ExitCode == 0 ? null : error + Environment.NewLine + output;
+        }
     }
 
     private static int Run(ProcessStartInfo command)
@@ -249,13 +292,19 @@ internal static class Setup
         }
     }
 
-    private static void Report(string message, bool error, bool quiet)
+    private static void WriteLog(string message)
     {
         try { File.AppendAllText(LogFile, DateTimeOffset.Now + " " + message + Environment.NewLine); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
 
-        if (!quiet)
+    private static void Report(string message, bool error, bool quiet, Action<string, bool> notify)
+    {
+        WriteLog(message);
+        if (notify != null)
+            notify(message, error);
+        else if (!quiet)
             MessageBox.Show(message, Title, MessageBoxButtons.OK,
                 error ? MessageBoxIcon.Error : MessageBoxIcon.Information);
     }

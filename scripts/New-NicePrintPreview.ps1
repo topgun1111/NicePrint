@@ -35,6 +35,31 @@ try {
     & $tool.FullName verify /pa /v $signedPackage
     if ($LASTEXITCODE) { throw "MSIX signature verification failed ($LASTEXITCODE)." }
 
+    # Build a runner-only lower-version fixture from the same unsigned payload.
+    # The fixture uses the same package identity and certificate and is never published.
+    $fixture = Join-Path $env:RUNNER_TEMP 'NicePrint-upgrade-fixture.msix'
+    $fixtureDirectory = Join-Path $env:RUNNER_TEMP "NicePrint-fixture-$([guid]::NewGuid())"
+    $makeappx = Join-Path $tool.Directory.FullName 'makeappx.exe'
+    try {
+        & $makeappx unpack /p $packagePath /d $fixtureDirectory /o
+        if ($LASTEXITCODE) { throw 'Could not unpack the upgrade test fixture.' }
+        $fixtureManifest = Join-Path $fixtureDirectory 'AppxManifest.xml'
+        [xml]$xml = Get-Content -LiteralPath $fixtureManifest -Raw
+        $originalVersion = [version]$xml.Package.Identity.Version
+        if ($originalVersion.Build -lt 1) { throw 'Upgrade test requires a positive build number.' }
+        $xml.Package.Identity.Version = "$($originalVersion.Major).$($originalVersion.Minor).$($originalVersion.Build - 1).0"
+        $xml.Save($fixtureManifest)
+        foreach ($generated in @('AppxBlockMap.xml', 'AppxSignature.p7x', '[Content_Types].xml', 'AppxMetadata\CodeIntegrity.cat')) {
+            Remove-Item -LiteralPath (Join-Path $fixtureDirectory $generated) -Force -ErrorAction SilentlyContinue
+        }
+        & $makeappx pack /d $fixtureDirectory /p $fixture /o
+        if ($LASTEXITCODE) { throw 'Could not pack the upgrade test fixture.' }
+        & $tool.FullName sign /fd SHA256 /sha1 $thumbprint $fixture
+        if ($LASTEXITCODE) { throw 'Could not sign the upgrade test fixture.' }
+    } finally {
+        Remove-Item -LiteralPath $fixtureDirectory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     if ((Get-Service Spooler).Status -ne 'Running') { Start-Service Spooler }
     Add-AppxPackage -Path $signedPackage -ErrorAction Stop
     $installed = Get-AppxPackage -Name 'topgun1111.NicePrint'
