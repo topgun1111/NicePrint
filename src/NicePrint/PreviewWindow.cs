@@ -37,8 +37,6 @@ internal sealed partial class PreviewWindow : Window
         "2 up — side by side (2×1)", "2 up — stacked (1×2)", "4 up", "8 up", "Booklet", "Custom",
         "2+1 — two front, one back", "1+2 — one front, two back");
     private readonly ComboBox orientation = CreateChoice("Orientation", "Automatic", "Portrait", "Landscape");
-    private readonly NumberBox gutter = CreateMargin("Gutter (mm)");
-    private readonly NumberBox binding = CreateMargin("Binding margin (mm)");
     private readonly CheckBox borders = new() { Content = "Page borders" };
     private readonly CheckBox enlarge = new() { Content = "Enlarge to fit", IsChecked = true };
     private readonly CheckBox grayscale = new() { Content = "Grayscale" };
@@ -131,8 +129,6 @@ internal sealed partial class PreviewWindow : Window
                     await RebuildPreviewAsync();
                 });
             };
-        foreach (var margin in new[] { gutter, binding })
-            margin.ValueChanged += async (_, _) => await RebuildIfIdleAsync();
         foreach (var check in new[] { borders, enlarge, grayscale, lighten, pageTags })
         {
             check.Checked += async (_, _) => await RebuildIfIdleAsync();
@@ -476,10 +472,9 @@ internal sealed partial class PreviewWindow : Window
 
         sheetLayout = null;
         var mode = (LayoutMode)layoutMode.SelectedIndex;
-        bool noLayout = mode == LayoutMode.Bypass;
         var options = new LayoutOptions(mode, (SheetOrientation)orientation.SelectedIndex,
             mode == LayoutMode.Booklet || IsAsymmetricPreset(mode) || sides.SelectedIndex > 0,
-            noLayout ? 0 : ReadMargin(gutter), noLayout ? 0 : ReadMargin(binding),
+            0, 0,
             borders.IsChecked == true, enlarge.IsChecked == true,
             grayscale.IsChecked == true, lighten.IsChecked == true, pageTags.IsChecked == true,
             mode == LayoutMode.Custom ? new PageGrid(frontColumns.SelectedIndex + 1, frontRows.SelectedIndex + 1) : null,
@@ -599,23 +594,9 @@ internal sealed partial class PreviewWindow : Window
         layoutSummary.Text = "";
     }
 
-    private static float ReadMargin(NumberBox control)
-    {
-        double value = control.Value;
-        if (!double.IsFinite(value) || value < 0 || value > 40)
-            throw new InvalidOperationException("Enter gutter and binding margins from 0 to 40 mm.");
-        return SheetLayout.Millimeters((float)value);
-    }
-
     private static ComboBox CreateChoice(string header, params string[] values) => new()
     {
         Header = header, ItemsSource = values, HorizontalAlignment = HorizontalAlignment.Stretch
-    };
-
-    private static NumberBox CreateMargin(string header) => new()
-    {
-        Header = header, Value = 0, Minimum = 0, Maximum = 40,
-        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline
     };
 
     private async Task PrintAsync()
@@ -706,8 +687,6 @@ internal sealed partial class PreviewWindow : Window
         paper.IsEnabled = !busy;
         layoutMode.IsEnabled = !busy;
         orientation.IsEnabled = allowLayout && mode != LayoutMode.Booklet;
-        gutter.IsEnabled = allowLayout && mode is not LayoutMode.One;
-        binding.IsEnabled = allowLayout;
         borders.IsEnabled = allowLayout;
         enlarge.IsEnabled = allowLayout;
         grayscale.IsEnabled = allowLayout;

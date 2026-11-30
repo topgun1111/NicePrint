@@ -78,9 +78,9 @@ internal sealed partial class PreviewWindow
         }
         Menu("Add files…", () => { if (open.IsEnabled) _ = RunAsync(OpenFileAsync); });
         Menu("Refresh printers", () => { if (refresh.IsEnabled) _ = RunAsync(RefreshPrintersAsync); });
-        Menu("Fill selected page", () => { if (fillPage.IsEnabled) _ = RunAsync(() => ApplyPlacementAsync(false, false)); });
-        Menu("Fill this side", () => { if (fillSide.IsEnabled) _ = RunAsync(() => ApplyPlacementAsync(true, false)); });
-        Menu("Reset selected page size", () => { if (resetPageSize.IsEnabled) _ = RunAsync(() => ApplyPlacementAsync(false, true)); });
+        Menu("Fill selected page", () => { if (CanFillSelected) _ = RunAsync(() => ApplyPlacementAsync(false, false)); });
+        Menu("Fill this side", () => { if (CanFillSide) _ = RunAsync(() => ApplyPlacementAsync(true, false)); });
+        Menu("Reset selected page size", () => { if (CanResetSelected) _ = RunAsync(() => ApplyPlacementAsync(false, true)); });
         menu.Flyout = flyout;
         Tool(print, "\uE749", "Send to printer");
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
@@ -110,7 +110,7 @@ internal sealed partial class PreviewWindow
         Tool(selectTool, "\uE7B0", "Select and resize page", ClassicBrush(33, 126, 37));
         Tool(noteTool, "\uE8D2", "Edit selected page note", ClassicBrush(33, 126, 37));
         Tool(fillTool, "\uE740", "Stretch selected page to fill its slot", ClassicBrush(33, 126, 37));
-        fillTool.Click += async (_, _) => { if (fillPage.IsEnabled) await RunAsync(() => ApplyPlacementAsync(false, false)); };
+        fillTool.Click += async (_, _) => { if (CanFillSelected) await RunAsync(() => ApplyPlacementAsync(false, false)); };
         Tool(deleteTool, "\uE74D", "Remove selected page");
         deleteTool.Click += async (_, _) => { if (remove.IsEnabled) await RunAsync(RemovePageAsync); };
         foreach (var item in new UIElement[] { menu, Rule(), print, saveTool, open, Rule(), previous, next,
@@ -189,13 +189,10 @@ internal sealed partial class PreviewWindow
         }
         borders.Content = "Borders";
         enlarge.Content = "Enlarge";
-        foreach (var control in new Control[] { binding, gutter, paper, orientation, frontColumns, frontRows, backColumns, backRows })
+        foreach (var control in new Control[] { paper, orientation, frontColumns, frontRows, backColumns, backRows })
             Compact(control);
-        layoutPanel.Children.Add(binding);
-        layoutPanel.Children.Add(gutter);
         layoutPanel.Children.Add(paper);
         layoutPanel.Children.Add(orientation);
-        layoutPanel.Children.Add(CreateResizeControls());
         layoutSummary.FontSize = 11;
         layoutPanel.Children.Add(layoutSummary);
 
@@ -206,7 +203,7 @@ internal sealed partial class PreviewWindow
         notesPanel.Children.Add(note);
         notesPanel.Children.Add(applyNote);
         notesPanel.Children.Add(new TextBlock { Text = "Select a page on the paper or in Jobs.", FontSize = 11, TextWrapping = TextWrapping.Wrap });
-        foreach (var control in new Control[] { moveUp, moveDown, remove, undo, fillPage, fillSide, resetPageSize })
+        foreach (var control in new Control[] { moveUp, moveDown, remove, undo })
             Compact(control);
 
         var content = new Grid();
@@ -329,7 +326,7 @@ internal sealed partial class PreviewWindow
             undoTool.IsEnabled = undo.IsEnabled;
             deleteTool.IsEnabled = remove.IsEnabled;
             noteTool.IsEnabled = note.IsEnabled;
-            fillTool.IsEnabled = fillPage.IsEnabled;
+            fillTool.IsEnabled = CanFillSelected;
             gridTool.IsEnabled = !busy;
             rotateTool.IsEnabled = duplicateTool.IsEnabled = !busy && pages.SelectedIndex >= 0;
             saveTool.IsEnabled = previewReady && !busy;

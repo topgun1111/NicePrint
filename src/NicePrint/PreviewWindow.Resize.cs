@@ -12,10 +12,6 @@ namespace NicePrint;
 internal sealed partial class PreviewWindow
 {
     private readonly Canvas resizeOverlay = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-    private readonly Button fillPage = new() { Content = "Fill slot" };
-    private readonly Button fillSide = new() { Content = "Fill this side" };
-    private readonly Button resetPageSize = new() { Content = "Reset size" };
-    private readonly TextBlock resizeHint = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private SheetPreview? resizePreview;
     private ResizeDrag? resizeDrag;
 
@@ -27,27 +23,6 @@ internal sealed partial class PreviewWindow
         public ResizeEdges Edges { get; } = edges;
         public uint PointerId { get; } = pointerId;
         public DRect Current { get; set; } = start;
-    }
-
-    private UIElement CreateResizeControls()
-    {
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(new TextBlock { Text = "Manual page sizing", FontSize = 16 });
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Select an image or page on the preview. Drag its edges or corners to stretch it, or drag inside to move it. Fill stretches without cropping.",
-            TextWrapping = TextWrapping.Wrap, FontSize = 12
-        });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        buttons.Children.Add(fillPage);
-        buttons.Children.Add(resetPageSize);
-        panel.Children.Add(buttons);
-        panel.Children.Add(fillSide);
-        panel.Children.Add(resizeHint);
-        fillPage.Click += async (_, _) => await RunAsync(() => ApplyPlacementAsync(false, false));
-        fillSide.Click += async (_, _) => await RunAsync(() => ApplyPlacementAsync(true, false));
-        resetPageSize.Click += async (_, _) => await RunAsync(() => ApplyPlacementAsync(false, true));
-        return panel;
     }
 
     private UIElement CreateResizeSurface()
@@ -81,17 +56,14 @@ internal sealed partial class PreviewWindow
         return null;
     }
 
+    private bool CanFillSelected => CanResize && SelectedResizeSlot().HasValue;
+    private bool CanFillSide => CanResize && resizePreview is { Slots.Length: > 0 };
+    private bool CanResetSelected => CanResize && SelectedResizeSlot() is { } slot &&
+        source[slot.PageIndex].Placement.HasValue;
+
     private void UpdateResizeControls()
     {
-        bool enabled = CanResize;
-        var selected = SelectedResizeSlot();
-        resizeOverlay.IsHitTestVisible = enabled && !panMode;
-        fillPage.IsEnabled = enabled && selected.HasValue;
-        resetPageSize.IsEnabled = enabled && selected.HasValue && source[selected.Value.PageIndex].Placement.HasValue;
-        fillSide.IsEnabled = enabled && resizePreview is { Slots.Length: > 0 };
-        resizeHint.Text = !enabled ? "Available in layout modes after the preview is ready."
-            : selected is { } slot ? $"Page {slot.PageIndex + 1} selected. Resizing stays inside its printable slot."
-            : "Select a page on this side to resize it.";
+        resizeOverlay.IsHitTestVisible = CanResize && !panMode;
         DrawResizeOverlay();
     }
 
