@@ -28,7 +28,7 @@
     <ProjectReference Include="../NicePrint.Capture/NicePrint.Capture.csproj" />
     <ProjectReference Include="../NicePrint.Core/NicePrint.Core.csproj" />
     <Content Include="Assets/*.png;Config/PrinterCapabilities.xml" />
-    <Content Include="Assets/NicePrint.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ApplicationIcon already contributes the ICO to packaged resources. Do not include it twice. -->
     <PRIResource Include="Strings/en-US/Resources.resw" />
     <AppxManifest Include="Package.appxmanifest" />
     <Manifest Include="app.manifest" />
