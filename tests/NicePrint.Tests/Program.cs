@@ -117,6 +117,38 @@ var narrowRegion = new RectangleF(20, 20, 250, 750);
 Check(PrintGeometry.PrintableOnSheet(landscapeA4, narrowRegion) == narrowRegion,
     "a narrow but valid printable region is preserved");
 
+var manualSlot = new RectangleF(10, 20, 100, 200);
+var fittedPage = new RectangleF(35, 20, 50, 200);
+var normalized = PagePlacement.Normalize(fittedPage, manualSlot);
+Check(normalized == new RectangleF(.25f, 0, .5f, 1), "normalize the fitted page inside its slot");
+Check(PagePlacement.Resolve(PagePlacement.Full, manualSlot) == manualSlot, "fill stretches to every usable edge");
+Check(PagePlacement.Resolve(normalized, manualSlot) == fittedPage, "manual rectangle round trip");
+var stretched = PagePlacement.Drag(normalized, -.25f, 0, ResizeEdges.Left);
+stretched = PagePlacement.Drag(stretched, .25f, 0, ResizeEdges.Right);
+Check(stretched == PagePlacement.Full, "independent left and right resizing fills the slot");
+var movable = new RectangleF(.25f, .25f, .5f, .5f);
+Check(PagePlacement.Drag(movable, 5, -5, ResizeEdges.Move) == new RectangleF(.5f, 0, .5f, .5f),
+    "dragging cannot cross the printable slot");
+Check(PagePlacement.Drag(movable, 5, 5, ResizeEdges.Right | ResizeEdges.Bottom) ==
+    new RectangleF(.25f, .25f, .75f, .75f), "corner resizing is clamped");
+Check(PagePlacement.Drag(movable, -5, -5, ResizeEdges.Right | ResizeEdges.Bottom).Width >= .019f,
+    "dragging past the opposite edge cannot invert a page");
+foreach (var slot in centered)
+    Check(PagePlacement.Resolve(PagePlacement.Full, slot.Bounds) == slot.Bounds, "both landscape halves can fill independently");
+var stackedSlots = vertical.Place(0, printable, false);
+foreach (var slot in stackedSlots)
+    Check(PagePlacement.Resolve(PagePlacement.Full, slot.Bounds) == slot.Bounds, "both stacked halves can fill independently");
+workspace.SetPlacement(0, movable);
+workspace.Move(0, 1);
+Check(workspace[1].Placement == movable, "manual sizing follows reordered pages");
+workspace.SetNote(1, "Updated note");
+Check(workspace[1].Placement == movable, "editing a note preserves sizing");
+var sized = workspace.Remove(1);
+workspace.Restore(1, sized);
+Check(workspace[1].Placement == movable, "undo removal restores sizing");
+workspace.SetPlacement(1, null);
+Check(workspace[1].Placement is null, "reset restores automatic sizing");
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

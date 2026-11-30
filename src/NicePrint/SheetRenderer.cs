@@ -7,6 +7,9 @@ namespace NicePrint;
 
 internal readonly record struct PaperArea(SizeF Size, RectangleF Printable);
 
+internal readonly record struct PreviewSlot(int PageIndex, RectangleF Content, RectangleF Target);
+internal sealed record SheetPreview(byte[] Pixels, SizeF CoordinateSize, PreviewSlot[] Slots);
+
 internal static class SheetRenderer
 {
     public static bool IsLandscape(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side)
@@ -15,7 +18,7 @@ internal static class SheetRenderer
         return layout.IsLandscape(index < 0 ? SizeF.Empty : source[index].Source.GetSizeAsync(source[index].SourceIndex).GetAwaiter().GetResult());
     }
 
-    public static byte[] Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
+    public static SheetPreview Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
         string? queue, PaperChoice? choice)
     {
         bool landscape = IsLandscape(source, layout, side);
@@ -26,14 +29,15 @@ internal static class SheetRenderer
         using var graphics = Graphics.FromImage(bitmap);
         graphics.Clear(Color.White);
         graphics.ScaleTransform(scale, scale);
-        Draw(graphics, source, layout, options, side, paper.Printable, landscape, scale * 100);
+        var slots = new List<PreviewSlot>();
+        Draw(graphics, source, layout, options, side, paper.Printable, landscape, scale * 100, slots);
         using var output = new MemoryStream();
         bitmap.Save(output, ImageFormat.Png);
-        return output.ToArray();
+        return new SheetPreview(output.ToArray(), new SizeF(bitmap.Width / scale, bitmap.Height / scale), slots.ToArray());
     }
 
     public static void Draw(Graphics graphics, PageWorkspace<PreviewDocument> source, SheetLayout layout,
-        LayoutOptions options, int side, RectangleF area, bool landscape, float dpi)
+        LayoutOptions options, int side, RectangleF area, bool landscape, float dpi, List<PreviewSlot>? previewSlots = null)
     {
         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
         using var attributes = CreateColorAttributes(options);
@@ -55,7 +59,10 @@ internal static class SheetRenderer
             if (options.Borders && !options.IsBypass && content.Width > 3 && content.Height > 3)
                 content.Inflate(-1, -1);
             var size = page.Source.GetSizeAsync(page.SourceIndex).GetAwaiter().GetResult();
-            var target = PrintGeometry.Fit(size, content, options.IsBypass || options.Enlarge);
+            var target = !options.IsBypass && page.Placement is { } placement
+                ? PagePlacement.Resolve(placement, content)
+                : PrintGeometry.Fit(size, content, options.IsBypass || options.Enlarge);
+            previewSlots?.Add(new PreviewSlot(slot.PageIndex, content, target));
             int pixels = (int)Math.Clamp(Math.Ceiling(Math.Max(target.Width, target.Height) * dpi / 100), 1, 6000);
             using var rendered = page.Source.RenderAsync(page.SourceIndex, pixels).GetAwaiter().GetResult();
             using var input = rendered.AsStreamForRead();

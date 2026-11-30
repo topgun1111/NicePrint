@@ -1,6 +1,8 @@
+using System.Drawing;
+
 namespace NicePrint.Core;
 
-public sealed record WorkspacePage<T>(T Source, string JobName, int SourceIndex, string Note = "");
+public sealed record WorkspacePage<T>(T Source, string JobName, int SourceIndex, string Note = "", RectangleF? Placement = null);
 
 public sealed class PageWorkspace<T>
 {
@@ -35,4 +37,6 @@ public sealed class PageWorkspace<T>
     public void Restore(int index, WorkspacePage<T> page) => pages.Insert(index, page);
 
     public void SetNote(int index, string note) => pages[index] = pages[index] with { Note = note };
+
+    public void SetPlacement(int index, RectangleF? placement) => pages[index] = pages[index] with { Placement = placement };
 }

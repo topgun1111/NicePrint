@@ -16,7 +16,7 @@ using WinRT.Interop;
 
 namespace NicePrint;
 
-internal sealed class PreviewWindow : Window
+internal sealed partial class PreviewWindow : Window
 {
     private readonly PrintWorkflowJobUISession? session;
     private readonly TextBlock title = new() { Text = "Print preview", FontSize = 26, TextWrapping = TextWrapping.Wrap };
@@ -104,6 +104,7 @@ internal sealed class PreviewWindow : Window
         settings.Children.Add(binding);
         settings.Children.Add(borders);
         settings.Children.Add(enlarge);
+        settings.Children.Add(CreateResizeControls());
         settings.Children.Add(new TextBlock { Text = "Ink and marks", FontSize = 20, Margin = new Thickness(0, 8, 0, 0) });
         settings.Children.Add(grayscale);
         settings.Children.Add(lighten);
@@ -127,7 +128,7 @@ internal sealed class PreviewWindow : Window
         workspace.RowDefinitions.Add(new RowDefinition());
         var viewport = new ScrollViewer
         {
-            Content = preview,
+            Content = CreateResizeSurface(),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
             ZoomMode = ZoomMode.Enabled,
@@ -486,8 +487,9 @@ internal sealed class PreviewWindow : Window
         page = index;
         string? queue = printers.SelectedItem as string;
         var choice = paper.SelectedItem as PaperChoice;
-        byte[] pixels = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
-        preview.Source = await CreateBitmapAsync(pixels);
+        var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
+        preview.Source = await CreateBitmapAsync(rendered.Pixels);
+        resizePreview = rendered;
         counter.Text = options.Duplex
             ? $"Side {page + 1} of {layout.SideCount} · {(page % 2 == 0 ? "Front" : "Back")}"
             : $"Side {page + 1} of {layout.SideCount}";
@@ -526,6 +528,7 @@ internal sealed class PreviewWindow : Window
     private void InvalidatePreview()
     {
         previewReady = false;
+        ClearResizePreview();
         preview.Source = null;
         counter.Text = "";
         layoutSummary.Text = "";
@@ -648,5 +651,6 @@ internal sealed class PreviewWindow : Window
         print.IsEnabled = !busy && !allowClose && previewReady && printers.SelectedItem is string;
         previous.IsEnabled = !busy && sheetLayout is not null && page > 0;
         next.IsEnabled = !busy && sheetLayout is not null && page < sheetLayout.SideCount - 1;
+        UpdateResizeControls();
     }
 }
