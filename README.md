@@ -45,3 +45,6 @@ Use **Add files** to combine PDFs and images in a print workspace, including one
 Future work includes cropping, blank-page detection, reopening saved workspaces, and content-level graphics controls.
 
 Microsoft's [Print Support App sample](https://github.com/microsoft/print-oem-samples) informed the MSIX and Windows print capability definitions. The adapted capabilities file is covered by the included [Microsoft MIT notice](THIRD_PARTY_NOTICES.txt).
+
+## Classic preview workspace
+The compact light interface uses a gray icon toolbar, Layout / Jobs / Notes tabs, a centered paper preview and a status bar. Layout radio buttons keep all existing grids and custom duplex settings. The selection tool resizes pages; hand mode disables selection so the zoomed paper can be navigated using the scrollbars or touch. Existing print rendering, page editing and installer behavior are preserved. Toolbar icons have tooltips. This is an independently implemented interface, not a copy of proprietary assets.

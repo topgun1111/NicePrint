@@ -89,71 +89,7 @@ internal sealed partial class PreviewWindow : Window
         SetPaperOptions([PhysicalPrinter.A4, PhysicalPrinter.Letter], hasPrinter: false);
         AutomationProperties.SetName(preview, "Document page preview");
 
-        var settings = new StackPanel { Spacing = 14, Padding = new Thickness(22) };
-        settings.Children.Add(new TextBlock { Text = "Print settings", FontSize = 20 });
-        settings.Children.Add(printers);
-        settings.Children.Add(refresh);
-        settings.Children.Add(copies);
-        settings.Children.Add(sides);
-        settings.Children.Add(new TextBlock { Text = "Page layout", FontSize = 20, Margin = new Thickness(0, 8, 0, 0) });
-        settings.Children.Add(paper);
-        settings.Children.Add(layoutMode);
-        ConfigureGrid(frontGrid, "Front grid", frontColumns, frontRows);
-        ConfigureGrid(backGrid, "Back grid", backColumns, backRows);
-        settings.Children.Add(frontGrid);
-        settings.Children.Add(backGrid);
-        settings.Children.Add(orientation);
-        settings.Children.Add(gutter);
-        settings.Children.Add(binding);
-        settings.Children.Add(borders);
-        settings.Children.Add(enlarge);
-        settings.Children.Add(CreateResizeControls());
-        settings.Children.Add(new TextBlock { Text = "Ink and marks", FontSize = 20, Margin = new Thickness(0, 8, 0, 0) });
-        settings.Children.Add(grayscale);
-        settings.Children.Add(lighten);
-        settings.Children.Add(pageTags);
-        settings.Children.Add(layoutSummary);
-        settings.Children.Add(status);
-
-        var sidebar = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        navigation.Children.Add(previous);
-        navigation.Children.Add(counter);
-        navigation.Children.Add(next);
-        var prep = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        prep.Children.Add(open);
-        prep.Children.Add(navigation);
-        prep.Children.Add(print);
-
-        var workspace = new Grid { Padding = new Thickness(24), RowSpacing = 16 };
-        workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        workspace.RowDefinitions.Add(new RowDefinition());
-        var viewport = new ScrollViewer
-        {
-            Content = CreateResizeSurface(),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch,
-            ZoomMode = ZoomMode.Enabled,
-            HorizontalScrollMode = ScrollMode.Enabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
-        // Receive wheel events even if the nested ScrollViewer marks them handled.
-        viewport.AddHandler(UIElement.PointerWheelChangedEvent,
-            new PointerEventHandler(OnPreviewWheel), true);
-        workspace.Children.Add(prep);
-        Grid.SetRow(viewport, 1);
-        workspace.Children.Add(viewport);
-
-        var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition());
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
-        layout.Children.Add(CreatePagePanel());
-        Grid.SetColumn(workspace, 1);
-        layout.Children.Add(workspace);
-        Grid.SetColumn(sidebar, 2);
-        layout.Children.Add(sidebar);
-        Content = layout;
+        Content = CreateClassicWorkspace();
 
         AppWindow.Closing += (_, args) => args.Cancel = busy && !allowClose;
         Closed += (_, _) =>
@@ -290,6 +226,10 @@ internal sealed partial class PreviewWindow : Window
         if (pages.SelectedItem is { } item)
             pages.ScrollIntoView(item);
         jobTitle = jobs switch { 0 => "Print preview", 1 => entries[0].JobName, _ => "Combined print job" };
+        jobTable.Text = jobs == 0 ? "No documents" : string.Join("\n", entries.GroupBy(entry => entry.Source)
+            .Take(6).Select(group => $"{group.First().JobName}  ·  {group.Count()}"));
+        if (jobs > 6) jobTable.Text += "\n…";
+        Title = jobs == 0 ? "NicePrint" : $"NicePrint — {jobTitle}";
         SyncNote();
     }
 
@@ -337,11 +277,11 @@ internal sealed partial class PreviewWindow : Window
 
     private UIElement CreatePagePanel()
     {
-        var panel = new Grid { Padding = new Thickness(12, 18, 12, 12), RowSpacing = 8 };
+        var panel = new Grid { Padding = new Thickness(4), RowSpacing = 5 };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition());
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.Children.Add(new TextBlock { Text = "Job pages", FontSize = 20 });
+        panel.Children.Add(new TextBlock { Text = "Job pages", FontSize = 12 });
         pages.ItemTemplate = (DataTemplate)Application.Current.Resources["JobPageTemplate"];
         pages.ContainerContentChanging += OnPageContainerChanging;
         Grid.SetRow(pages, 1);
@@ -356,8 +296,6 @@ internal sealed partial class PreviewWindow : Window
         deletion.Children.Add(remove);
         deletion.Children.Add(undo);
         edits.Children.Add(deletion);
-        edits.Children.Add(note);
-        edits.Children.Add(applyNote);
         Grid.SetRow(edits, 2);
         panel.Children.Add(edits);
         return panel;
@@ -498,6 +436,7 @@ internal sealed partial class PreviewWindow : Window
         var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
         preview.Source = await CreateBitmapAsync(rendered.Pixels);
         resizePreview = rendered;
+        FitPreviewSurface();
         counter.Text = options.Duplex
             ? $"Side {page + 1} of {layout.SideCount} · {(page % 2 == 0 ? "Front" : "Back")}"
             : $"Side {page + 1} of {layout.SideCount}";
@@ -630,7 +569,7 @@ internal sealed partial class PreviewWindow : Window
             catch (Exception error)
             {
                 status.Text = $"Sent to {queue}, but Windows could not update the NicePrint job (0x{error.HResult:X8}).";
-                print.Content = "Job sent";
+                ToolTipService.SetToolTip(print, "Job sent");
                 allowClose = true;
                 return;
             }
@@ -698,5 +637,6 @@ internal sealed partial class PreviewWindow : Window
         previous.IsEnabled = !busy && sheetLayout is not null && page > 0;
         next.IsEnabled = !busy && sheetLayout is not null && page < sheetLayout.SideCount - 1;
         UpdateResizeControls();
+        UpdateClassicControls();
     }
 }

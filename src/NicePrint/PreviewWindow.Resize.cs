@@ -52,7 +52,11 @@ internal sealed partial class PreviewWindow
 
     private UIElement CreateResizeSurface()
     {
-        var surface = new Grid { MaxWidth = 920, MaxHeight = 980 };
+        var surface = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        paperSurface = surface;
+        surface.Background = ClassicBrush(255, 255, 255);
+        surface.BorderBrush = ClassicBrush(100, 100, 100);
+        surface.BorderThickness = new Thickness(1);
         surface.Children.Add(preview);
         surface.Children.Add(resizeOverlay);
         resizeOverlay.SizeChanged += (_, _) => DrawResizeOverlay();
@@ -81,7 +85,7 @@ internal sealed partial class PreviewWindow
     {
         bool enabled = CanResize;
         var selected = SelectedResizeSlot();
-        resizeOverlay.IsHitTestVisible = enabled;
+        resizeOverlay.IsHitTestVisible = enabled && !panMode;
         fillPage.IsEnabled = enabled && selected.HasValue;
         resetPageSize.IsEnabled = enabled && selected.HasValue && source[selected.Value.PageIndex].Placement.HasValue;
         fillSide.IsEnabled = enabled && resizePreview is { Slots.Length: > 0 };
@@ -132,7 +136,7 @@ internal sealed partial class PreviewWindow
     private void DrawResizeOverlay()
     {
         resizeOverlay.Children.Clear();
-        if (!CanResize || SelectedResizeSlot() is not { } slot)
+        if (panMode || !CanResize || SelectedResizeSlot() is not { } slot)
             return;
         var target = resizeDrag is { } drag ? PagePlacement.Resolve(drag.Current, slot.Content) : slot.Target;
         var bounds = MapToOverlay(target);
