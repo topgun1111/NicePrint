@@ -2,7 +2,7 @@ using System.Drawing;
 
 namespace NicePrint.Core;
 
-public sealed record WorkspacePage<T>(T Source, string JobName, int SourceIndex, string Note = "", RectangleF? Placement = null);
+public sealed record WorkspacePage<T>(T Source, string JobName, int SourceIndex, string Note = "", RectangleF? Placement = null, int QuarterTurns = 0);
 
 public sealed class PageWorkspace<T>
 {
@@ -39,4 +39,12 @@ public sealed class PageWorkspace<T>
     public void SetNote(int index, string note) => pages[index] = pages[index] with { Note = note };
 
     public void SetPlacement(int index, RectangleF? placement) => pages[index] = pages[index] with { Placement = placement };
+
+    public void Rotate(int index)
+    {
+        var page = pages[index];
+        pages[index] = page with { QuarterTurns = (page.QuarterTurns + 1) % 4, Placement = null };
+    }
+
+    public void Duplicate(int index) => pages.Insert(index + 1, pages[index] with { });
 }

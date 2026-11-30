@@ -4,6 +4,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using NicePrint.Core;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace NicePrint;
 
@@ -21,7 +24,8 @@ internal sealed partial class PreviewWindow
     private readonly List<Button> tabButtons = [];
     private readonly List<UIElement> tabPanels = [];
     private readonly Button zoomIn = new(), zoomOut = new(), fitView = new(), panTool = new(),
-        selectTool = new(), noteTool = new(), gridTool = new(), undoTool = new(), fillTool = new(), deleteTool = new();
+        selectTool = new(), noteTool = new(), gridTool = new(), undoTool = new(), fillTool = new(), deleteTool = new(),
+        rotateTool = new(), duplicateTool = new(), saveTool = new();
     private bool syncingClassic;
     private bool panMode;
 
@@ -80,6 +84,9 @@ internal sealed partial class PreviewWindow
         menu.Flyout = flyout;
         Tool(print, "\uE749", "Send to printer");
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
+        Tool(saveTool, "\uE74E", "Save visible sheet as PNG", ClassicBrush(219, 105, 22));
+        Tool(rotateTool, "\uE7AD", "Rotate selected page clockwise");
+        Tool(duplicateTool, "\uE8C8", "Repeat selected page");
         Tool(previous, "\uE72B", "Previous printed side");
         Tool(next, "\uE72A", "Next printed side");
         Tool(zoomIn, "\uE8A3", "Zoom in");
@@ -106,9 +113,9 @@ internal sealed partial class PreviewWindow
         fillTool.Click += async (_, _) => { if (fillPage.IsEnabled) await RunAsync(() => ApplyPlacementAsync(false, false)); };
         Tool(deleteTool, "\uE74D", "Remove selected page");
         deleteTool.Click += async (_, _) => { if (remove.IsEnabled) await RunAsync(RemovePageAsync); };
-        foreach (var item in new UIElement[] { menu, Rule(), print, open, Rule(), previous, next,
+        foreach (var item in new UIElement[] { menu, Rule(), print, saveTool, open, Rule(), previous, next,
             Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), undoTool, Rule(), panTool, selectTool,
-            noteTool, fillTool, deleteTool })
+            noteTool, fillTool, deleteTool, duplicateTool, rotateTool })
             toolbar.Children.Add(item);
         root.Children.Add(new Border { Background = ClassicBrush(203, 203, 203), Child = new ScrollViewer {
             Content = toolbar, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -267,6 +274,9 @@ internal sealed partial class PreviewWindow
         panTool.Click += (_, _) => SetPanMode(true);
         selectTool.Click += (_, _) => SetPanMode(false);
         noteTool.Click += (_, _) => { ShowClassicTab(2); note.Focus(FocusState.Programmatic); };
+        saveTool.Click += async (_, _) => await RunAsync(ExportSideAsync);
+        rotateTool.Click += async (_, _) => await RunAsync(RotateSelectedAsync);
+        duplicateTool.Click += async (_, _) => await RunAsync(DuplicateSelectedAsync);
         SetPanMode(false);
         return root;
     }
@@ -320,11 +330,42 @@ internal sealed partial class PreviewWindow
             noteTool.IsEnabled = note.IsEnabled;
             fillTool.IsEnabled = fillPage.IsEnabled;
             gridTool.IsEnabled = !busy;
+            rotateTool.IsEnabled = duplicateTool.IsEnabled = !busy && pages.SelectedIndex >= 0;
+            saveTool.IsEnabled = previewReady && !busy;
             zoomIn.IsEnabled = zoomOut.IsEnabled = fitView.IsEnabled = previewReady && !busy;
             panTool.IsEnabled = selectTool.IsEnabled = previewReady && !busy;
         }
         finally { syncingClassic = false; }
         UpdateClassicStatus();
+    }
+
+    private async Task RotateSelectedAsync()
+    {
+        int selected = pages.SelectedIndex;
+        if (selected < 0) return;
+        source.Rotate(selected);
+        await UpdateWorkspaceAsync(selected);
+    }
+
+    private async Task DuplicateSelectedAsync()
+    {
+        int selected = pages.SelectedIndex;
+        if (selected < 0) return;
+        source.Duplicate(selected);
+        removedPage = null;
+        await UpdateWorkspaceAsync(selected + 1);
+    }
+
+    private async Task ExportSideAsync()
+    {
+        if (resizePreview is not { } sheet) return;
+        var picker = new FileSavePicker { SuggestedFileName = $"NicePrint-side-{page + 1}" };
+        picker.FileTypeChoices.Add("PNG image", new List<string> { ".png" });
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSaveFileAsync();
+        if (file is null) return;
+        await FileIO.WriteBytesAsync(file, sheet.Pixels);
+        status.Text = $"Saved preview sheet to {file.Name}.";
     }
 
     private void UpdateClassicStatus()

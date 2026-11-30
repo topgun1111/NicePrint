@@ -160,6 +160,14 @@ Check(wheelNav.Advance(1, 4, -240) == 3, "multiple notches navigate multiple sid
 Check(wheelNav.Advance(3, 4, -120) == 3 && wheelNav.Advance(0, 4, 120) == 0, "wheel clamps at both ends");
 Check(wheelNav.Advance(1, 4, -60) == 1 && wheelNav.Advance(1, 4, 120) == 0, "wheel reversal does not require extra movement");
 
+workspace.SetPlacement(1, PagePlacement.Full);
+workspace.Rotate(1);
+Check(workspace[1].QuarterTurns == 1 && workspace[1].Placement is null, "rotation resets manual rectangle");
+workspace.Duplicate(1);
+Check(workspace[2].QuarterTurns == 1 && workspace[2].SourceIndex == workspace[1].SourceIndex, "duplicate retains rotation and source");
+for (int turn = 0; turn < 3; turn++) workspace.Rotate(1);
+Check(workspace[1].QuarterTurns == 0 && workspace[2].QuarterTurns == 1, "rotation wraps independently");
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

@@ -48,3 +48,5 @@ Microsoft's [Print Support App sample](https://github.com/microsoft/print-oem-sa
 
 ## Classic preview workspace
 The compact light interface uses a gray icon toolbar, Layout / Jobs / Notes tabs, a centered paper preview and a status bar. Layout radio buttons keep all existing grids and custom duplex settings. The selection tool resizes pages; hand mode disables selection so the zoomed paper can be navigated using the scrollbars or touch. Existing print rendering, page editing and installer behavior are preserved. Toolbar icons have tooltips. This is an independently implemented interface, not a copy of proprietary assets.
+
+The toolbar can also rotate a selected page 90° clockwise (resetting its manual rectangle), repeat a selected page, or export the visible sheet as a preview-resolution PNG. Rotation applies to printed output as well.

@@ -15,7 +15,13 @@ internal static class SheetRenderer
     public static bool IsLandscape(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side)
     {
         int index = layout.PageIndexes(layout.OrientationSide(side)).FirstOrDefault(page => page >= 0, -1);
-        return layout.IsLandscape(index < 0 ? SizeF.Empty : source[index].Source.GetSizeAsync(source[index].SourceIndex).GetAwaiter().GetResult());
+        return layout.IsLandscape(index < 0 ? SizeF.Empty : OrientedSize(source[index]));
+    }
+
+    private static SizeF OrientedSize(WorkspacePage<PreviewDocument> page)
+    {
+        var size = page.Source.GetSizeAsync(page.SourceIndex).GetAwaiter().GetResult();
+        return page.QuarterTurns % 2 == 0 ? size : new SizeF(size.Height, size.Width);
     }
 
     public static SheetPreview Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
@@ -58,7 +64,7 @@ internal static class SheetRenderer
             // Leave room for the border stroke entirely inside the printable area.
             if (options.Borders && !options.IsBypass && content.Width > 3 && content.Height > 3)
                 content.Inflate(-1, -1);
-            var size = page.Source.GetSizeAsync(page.SourceIndex).GetAwaiter().GetResult();
+            var size = OrientedSize(page);
             var target = !options.IsBypass && page.Placement is { } placement
                 ? PagePlacement.Resolve(placement, content)
                 : PrintGeometry.Fit(size, content, options.IsBypass || options.Enlarge);
@@ -67,6 +73,8 @@ internal static class SheetRenderer
             using var rendered = page.Source.RenderAsync(page.SourceIndex, pixels).GetAwaiter().GetResult();
             using var input = rendered.AsStreamForRead();
             using var image = Image.FromStream(input, useEmbeddedColorManagement: true, validateImageData: true);
+            if (page.QuarterTurns != 0)
+                image.RotateFlip((RotateFlipType)page.QuarterTurns);
             graphics.DrawImage(image,
                 [new PointF(target.Left, target.Top), new PointF(target.Right, target.Top), new PointF(target.Left, target.Bottom)],
                 new RectangleF(0, 0, image.Width, image.Height), GraphicsUnit.Pixel, attributes);
