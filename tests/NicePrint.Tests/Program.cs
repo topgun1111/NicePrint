@@ -149,6 +149,17 @@ Check(workspace[1].Placement == movable, "undo removal restores sizing");
 workspace.SetPlacement(1, null);
 Check(workspace[1].Placement is null, "reset restores automatic sizing");
 
+var wheelNav = new SideWheelNavigator();
+var duplexWheelLayout = new SheetLayout(8, options with { Mode = LayoutMode.TwoAcross, Duplex = true });
+int wheelSide = wheelNav.Advance(0, duplexWheelLayout.SideCount, -120);
+Check(wheelSide == 1 && duplexWheelLayout.PageIndexes(wheelSide).SequenceEqual(new[] { 2, 3 }),
+    "wheel down moves from the front pair to the back pair");
+Check(wheelNav.Advance(wheelSide, duplexWheelLayout.SideCount, 120) == 0, "wheel up returns to the front");
+Check(wheelNav.Advance(0, 4, -60) == 0 && wheelNav.Advance(0, 4, -60) == 1, "high resolution wheel accumulates");
+Check(wheelNav.Advance(1, 4, -240) == 3, "multiple notches navigate multiple sides");
+Check(wheelNav.Advance(3, 4, -120) == 3 && wheelNav.Advance(0, 4, 120) == 0, "wheel clamps at both ends");
+Check(wheelNav.Advance(1, 4, -60) == 1 && wheelNav.Advance(1, 4, 120) == 0, "wheel reversal does not require extra movement");
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)

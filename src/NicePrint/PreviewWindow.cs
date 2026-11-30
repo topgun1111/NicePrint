@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using NicePrint.Core;
@@ -19,7 +20,7 @@ namespace NicePrint;
 internal sealed partial class PreviewWindow : Window
 {
     private readonly PrintWorkflowJobUISession? session;
-    private readonly TextBlock title = new() { Text = "Print preview", FontSize = 26, TextWrapping = TextWrapping.Wrap };
+    private string jobTitle = "Print preview";
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock counter = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Image preview = new() { Stretch = Stretch.Uniform, MaxWidth = 920, MaxHeight = 980 };
@@ -51,7 +52,6 @@ internal sealed partial class PreviewWindow : Window
     private readonly StackPanel backGrid = new() { Spacing = 7 };
     private readonly PageWorkspace<PreviewDocument> source = new();
     private readonly ListView pages = new() { SelectionMode = ListViewSelectionMode.Single };
-    private readonly TextBlock pageSummary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button moveUp = new() { Content = "Move up" };
     private readonly Button moveDown = new() { Content = "Move down" };
     private readonly Button remove = new() { Content = "Remove" };
@@ -69,6 +69,9 @@ internal sealed partial class PreviewWindow : Window
     private bool closing;
     private bool allowClose;
     private int page;
+    private readonly SideWheelNavigator wheel = new();
+    private bool wheelNavigating;
+    private int wheelTarget;
 
     public PreviewWindow(PrintWorkflowJobUISession? session)
     {
@@ -124,7 +127,6 @@ internal sealed partial class PreviewWindow : Window
 
         var workspace = new Grid { Padding = new Thickness(24), RowSpacing = 16 };
         workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         workspace.RowDefinitions.Add(new RowDefinition());
         var viewport = new ScrollViewer
         {
@@ -135,10 +137,11 @@ internal sealed partial class PreviewWindow : Window
             HorizontalScrollMode = ScrollMode.Enabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        workspace.Children.Add(title);
-        Grid.SetRow(prep, 1);
+        // Receive wheel events even if the nested ScrollViewer marks them handled.
+        viewport.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler(OnPreviewWheel), true);
         workspace.Children.Add(prep);
-        Grid.SetRow(viewport, 2);
+        Grid.SetRow(viewport, 1);
         workspace.Children.Add(viewport);
 
         var layout = new Grid();
@@ -286,8 +289,7 @@ internal sealed partial class PreviewWindow : Window
         pages.SelectedIndex = source.Count == 0 ? -1 : Math.Clamp(selected, 0, source.Count - 1);
         if (pages.SelectedItem is { } item)
             pages.ScrollIntoView(item);
-        pageSummary.Text = $"{jobs} {(jobs == 1 ? "job" : "jobs")} · {source.Count} {(source.Count == 1 ? "page" : "pages")}";
-        title.Text = jobs switch { 0 => "Print preview", 1 => entries[0].JobName, _ => "Combined print job" };
+        jobTitle = jobs switch { 0 => "Print preview", 1 => entries[0].JobName, _ => "Combined print job" };
         SyncNote();
     }
 
@@ -337,15 +339,12 @@ internal sealed partial class PreviewWindow : Window
     {
         var panel = new Grid { Padding = new Thickness(12, 18, 12, 12), RowSpacing = 8 };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition());
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.Children.Add(new TextBlock { Text = "Job pages", FontSize = 20 });
-        Grid.SetRow(pageSummary, 1);
-        panel.Children.Add(pageSummary);
         pages.ItemTemplate = (DataTemplate)Application.Current.Resources["JobPageTemplate"];
         pages.ContainerContentChanging += OnPageContainerChanging;
-        Grid.SetRow(pages, 2);
+        Grid.SetRow(pages, 1);
         panel.Children.Add(pages);
 
         var moves = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -359,7 +358,7 @@ internal sealed partial class PreviewWindow : Window
         edits.Children.Add(deletion);
         edits.Children.Add(note);
         edits.Children.Add(applyNote);
-        Grid.SetRow(edits, 3);
+        Grid.SetRow(edits, 2);
         panel.Children.Add(edits);
         return panel;
     }
@@ -467,6 +466,7 @@ internal sealed partial class PreviewWindow : Window
             grayscale.IsChecked == true, lighten.IsChecked == true, pageTags.IsChecked == true,
             mode == LayoutMode.Custom ? new PageGrid(frontColumns.SelectedIndex + 1, frontRows.SelectedIndex + 1) : null,
             mode == LayoutMode.Custom ? new PageGrid(backColumns.SelectedIndex + 1, backRows.SelectedIndex + 1) : null);
+        wheel.Reset();
         var nextLayout = new SheetLayout(source.Count, options);
         renderedOptions = options;
         sheetLayout = nextLayout;
@@ -485,6 +485,14 @@ internal sealed partial class PreviewWindow : Window
 
         InvalidatePreview();
         page = index;
+        int[] sidePages = layout.PageIndexes(index);
+        if (!sidePages.Contains(pages.SelectedIndex) || pages.SelectedIndex < 0)
+        {
+            pages.SelectedIndex = sidePages.FirstOrDefault(i => i >= 0, -1);
+            if (pages.SelectedItem is { } item)
+                pages.ScrollIntoView(item);
+            SyncNote();
+        }
         string? queue = printers.SelectedItem as string;
         var choice = paper.SelectedItem as PaperChoice;
         var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
@@ -495,6 +503,44 @@ internal sealed partial class PreviewWindow : Window
             : $"Side {page + 1} of {layout.SideCount}";
         layoutSummary.Text = $"{source.Count} pages · {layout.SideCount} sides · {layout.SheetCount} sheets per copy";
         previewReady = true;
+    }
+
+    private async void OnPreviewWheel(object sender, PointerRoutedEventArgs args)
+    {
+        var point = args.GetCurrentPoint((UIElement)sender);
+        // Ctrl+wheel retains the native zoom gesture; horizontal wheels retain panning.
+        if (args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control) ||
+            point.Properties.IsHorizontalMouseWheel)
+            return;
+        if (closing || sheetLayout is not { } layout || resizeDrag is not null)
+            return;
+
+        args.Handled = true;
+        if (busy && !wheelNavigating)
+            return;
+        int from = wheelNavigating ? wheelTarget : page;
+        int target = wheel.Advance(from, layout.SideCount, point.Properties.MouseWheelDelta);
+        if (target == from)
+            return;
+        wheelTarget = target;
+        if (wheelNavigating)
+            return;
+
+        wheelNavigating = true;
+        try
+        {
+            // Coalesce rapid wheel input while rendering; never render concurrently.
+            await RunAsync(async () =>
+            {
+                while (!closing && page != wheelTarget)
+                    await ShowPageAsync(wheelTarget);
+            });
+        }
+        finally
+        {
+            wheelNavigating = false;
+            wheelTarget = page;
+        }
     }
 
     private static async Task<BitmapImage> CreateBitmapAsync(byte[] pixels)
@@ -574,7 +620,7 @@ internal sealed partial class PreviewWindow : Window
         };
 
         status.Text = $"Sending to {queue}…";
-        await PhysicalPrinter.SubmitAsync(source, queue, title.Text, (short)value, duplex,
+        await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
             sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice);
         if (sessionId is not null)
         {
