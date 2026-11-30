@@ -14,13 +14,13 @@ NicePrint is a Windows 11 virtual printer and preview workspace. The first miles
 
 ## Verification
 
-Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow checks the MSIX metadata, signs the package with a preview certificate, and tests deployment in a disposable Windows runner before creating a GitHub prerelease.
-
-Install the x64 preview on Windows 11 24H2 or later with the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. The native print broker loads the capture task outside the preview process, so the test uses a machine-wide runtime for both processes.
+Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow checks the MSIX metadata, signs the package with a preview certificate, and tests deployment through the MSIX and the one-file Setup in a disposable Windows runner before creating a GitHub prerelease.
 
 ### Install the preview
 
-Download the MSIX, matching public certificate, and SHA256SUMS.txt from the same [GitHub prerelease](https://github.com/topgun1111/NicePrint/releases). Compare the published hashes with `Get-FileHash -Algorithm SHA256` on the two downloads. For this self-signed preview, use the certificate import wizard to import the matching certificate into **Local Machine → Trusted People**, then open the MSIX. Certificate import requires an administrator. Each build has its own preview certificate. Remove that certificate from Trusted People when you remove the preview or replace it with a newer build.
+On Windows 11 24H2 or newer (x64), download **NicePrint-Setup-…-x64.exe** from the [GitHub prerelease](https://github.com/topgun1111/NicePrint/releases), run it normally and approve the administrator prompt. Setup requires that approval to add the bundled NicePrint preview certificate to **Local Machine → Trusted People** and to install the bundled Microsoft .NET 10 Runtime if needed. NicePrint itself is installed for the Windows account that launched Setup. The Setup executable is unsigned and may appear as an unknown publisher in Windows. Compare its SHA-256 hash with the release's SHA256SUMS.txt before running it.
+
+The MSIX and matching certificate are also included for manual deployment. That path requires the matching certificate in **Local Machine → Trusted People** and the [x64 .NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). To remove NicePrint, use **Settings → Apps → Installed apps**. The preview certificate can be removed from Trusted People after uninstalling.
 
 ### Desktop smoke test
 

@@ -63,6 +63,9 @@ jobs:
       - name: Sign and test the installer on Windows
         shell: powershell
         run: ./scripts/New-NicePrintPreview.ps1 -Package $env:NICEPRINT_MSIX -Version $env:NICEPRINT_VERSION
+      - name: Build and smoke-test the one-file Setup
+        shell: powershell
+        run: ./scripts/Build-NicePrintSetup.ps1 -Version $env:NICEPRINT_VERSION
       - name: Publish private test prerelease
         shell: pwsh
         env:
@@ -70,9 +73,9 @@ jobs:
         run: |
           $version = $env:NICEPRINT_VERSION
           $notes = @'
-          NicePrint developer preview for Windows 11 24H2 or newer (x64). Install the x64 .NET 10 Runtime first. The package uses a self-signed preview certificate. See the repository README for how to verify the downloads and install the package.
+          Download NicePrint-Setup-*-x64.exe for Windows 11 24H2 or newer (x64) and approve the administrator prompt. Setup installs the bundled .NET 10 Runtime if needed, adds the matching preview certificate to Trusted People, and installs NicePrint for the launching user. The preview Setup executable itself is unsigned. See SHA256SUMS.txt to verify it before running.
 
-          CI verified the signature, Windows package installation and removal, and virtual-printer registration. Printing from desktop apps and to a physical printer still needs a Windows desktop test.
+          CI verified the signed package and tested Setup with no preview certificate or NicePrint package installed. It confirmed installation and virtual-printer registration. Printing from desktop apps and to a physical printer still needs a Windows desktop test.
           '@
-          gh release create "v$version" "./preview/NicePrint-$version-x64.msix" "./preview/NicePrint-$version-test-certificate.cer" "./preview/SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "NicePrint $version" --notes $notes --prerelease
+          gh release create "v$version" "./preview/NicePrint-Setup-$version-x64.exe" "./preview/NicePrint-$version-x64.msix" "./preview/NicePrint-$version-test-certificate.cer" "./preview/SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "NicePrint $version" --notes $notes --prerelease
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
