@@ -21,12 +21,14 @@ public static class PrintGeometry
             || name.EndsWith(@"\NicePrint", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static RectangleF Fit(SizeF source, RectangleF target)
+    public static RectangleF Fit(SizeF source, RectangleF target, bool enlarge = true)
     {
         if (source.Width <= 0 || source.Height <= 0 || target.Width <= 0 || target.Height <= 0)
             throw new ArgumentOutOfRangeException(nameof(target), "The page dimensions must be positive.");
 
         float scale = Math.Min(target.Width / source.Width, target.Height / source.Height);
+        if (!enlarge)
+            scale = Math.Min(scale, 1);
         float width = source.Width * scale;
         float height = source.Height * scale;
         return new RectangleF(target.X + (target.Width - width) / 2,

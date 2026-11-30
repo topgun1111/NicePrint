@@ -1,3 +1,4 @@
+using System.Drawing;
 using Windows.Data.Pdf;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -8,6 +9,7 @@ internal sealed class PreviewDocument
 {
     private readonly PdfDocument? pdf;
     private readonly StorageFile file;
+    private SizeF? imageSize;
     public int Count => pdf is null ? 1 : checked((int)pdf.PageCount);
 
     private PreviewDocument(StorageFile file, PdfDocument? pdf)
@@ -26,6 +28,27 @@ internal sealed class PreviewDocument
                 throw new InvalidDataException("The PDF contains no pages.");
         }
         return new PreviewDocument(file, pdf);
+    }
+
+    // PDF dimensions are in 1/96-inch units. Printer layout uses 1/100-inch units.
+    public async Task<SizeF> GetSizeAsync(int index)
+    {
+        if (pdf is not null)
+        {
+            using var page = pdf.GetPage(checked((uint)index));
+            return new SizeF((float)(page.Size.Width * 100 / 96), (float)(page.Size.Height * 100 / 96));
+        }
+
+        if (imageSize is SizeF cached)
+            return cached;
+        using var stream = await file.OpenStreamForReadAsync();
+        using var image = Image.FromStream(stream, useEmbeddedColorManagement: true, validateImageData: true);
+        float xDpi = image.HorizontalResolution;
+        float yDpi = image.VerticalResolution;
+        if (!float.IsFinite(xDpi) || xDpi <= 0) xDpi = 96;
+        if (!float.IsFinite(yDpi) || yDpi <= 0) yDpi = 96;
+        imageSize = new SizeF(image.Width * 100 / xDpi, image.Height * 100 / yDpi);
+        return imageSize.Value;
     }
 
     public async Task<IRandomAccessStream> RenderAsync(int index, int maxPixels)
