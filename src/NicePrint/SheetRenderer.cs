@@ -27,10 +27,10 @@ internal static class SheetRenderer
     }
 
     public static SheetPreview Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
-        string? queue, PaperChoice? choice)
+        string? queue, PaperChoice? choice, TrayChoice? tray = null)
     {
         bool landscape = IsLandscape(source, layout, side);
-        var paper = PhysicalPrinter.Measure(queue, choice, landscape);
+        var paper = PhysicalPrinter.Measure(queue, choice, landscape, tray);
         float scale = 1300 / Math.Max(paper.Size.Width, paper.Size.Height);
         using var bitmap = new Bitmap((int)Math.Ceiling(paper.Size.Width * scale),
             (int)Math.Ceiling(paper.Size.Height * scale));

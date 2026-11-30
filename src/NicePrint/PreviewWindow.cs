@@ -33,6 +33,7 @@ internal sealed partial class PreviewWindow : Window
     private readonly Button previous = new() { Content = "Previous" };
     private readonly Button next = new() { Content = "Next" };
     private readonly ComboBox paper = CreateChoice("Paper size");
+    private readonly ComboBox tray = CreateChoice("Paper source");
     private readonly ComboBox layoutMode = CreateChoice("Layout", "Bypass", "1 up", "2 up (automatic)",
         "2 up — side by side (2×1)", "2 up — stacked (1×2)", "4 up", "8 up", "Booklet", "Custom",
         "2+1 — two front, one back", "1+2 — one front, two back");
@@ -94,6 +95,7 @@ internal sealed partial class PreviewWindow : Window
         orientation.SelectedIndex = (int)SheetOrientation.Auto;
         RestorePrintPreferences();
         SetPaperOptions([PhysicalPrinter.A4, PhysicalPrinter.Letter], hasPrinter: false);
+        SetTrayOptions([], null);
         AutomationProperties.SetName(preview, "Document page preview");
 
         Content = CreateClassicWorkspace();
@@ -123,6 +125,14 @@ internal sealed partial class PreviewWindow : Window
             }
         };
         paper.SelectionChanged += async (_, _) => await RebuildIfIdleAsync();
+        tray.SelectionChanged += async (_, _) =>
+        {
+            if (busy || printers.SelectedItem is not string queue) return;
+            // Remember per printer, rather than applying a tray from a different driver.
+            var choice = tray.SelectedItem as TrayChoice;
+            SavePreference(TrayPreferenceKey(queue), choice is null ? "" : TrayIdentity(choice));
+            await RebuildIfIdleAsync();
+        };
         foreach (var choice in new[] { layoutMode, orientation, sides, frontColumns, frontRows, backColumns, backRows })
             choice.SelectionChanged += async (_, _) =>
             {
@@ -395,9 +405,23 @@ internal sealed partial class PreviewWindow : Window
         InvalidatePreview();
         sheetLayout = null;
         var queue = printers.SelectedItem as string;
+        SetTrayOptions([], null);
         var options = await Task.Run(() => PhysicalPrinter.GetPaperOptions(queue));
         SetPaperOptions(options, queue is not null);
+        string? trayWarning = null;
+        try
+        {
+            var sources = await Task.Run(() => PhysicalPrinter.GetTrayOptions(queue));
+            if (!SetTrayOptions(sources, queue))
+                trayWarning = "The saved paper source is unavailable. Using printer default; choose another source if needed.";
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Paper source enumeration: {0}", error.Message);
+            trayWarning = "Could not read paper sources from this driver. Using printer default.";
+        }
         await RebuildPreviewAsync();
+        if (trayWarning is not null) status.Text = trayWarning;
     }
 
     private void SetPaperOptions(PaperChoice[] options, bool hasPrinter)
@@ -412,6 +436,22 @@ internal sealed partial class PreviewWindow : Window
             : null;
         if (paper.SelectedIndex < 0)
             paper.SelectedIndex = 0;
+    }
+
+    private static string TrayPreferenceKey(string queue) =>
+        "Tray." + PrintGeometry.SessionFile(queue.ToUpperInvariant(), "");
+
+    private static string TrayIdentity(TrayChoice choice) => $"{choice.RawKind}:{choice.Name}";
+
+    private bool SetTrayOptions(TrayChoice[] options, string? queue)
+    {
+        tray.ItemsSource = new object[] { "Printer default" }.Concat(options).ToArray();
+        var saved = queue is null ? null : ReadPreference(TrayPreferenceKey(queue)) as string;
+        tray.SelectedItem = string.IsNullOrEmpty(saved) ? null : options.FirstOrDefault(option =>
+            string.Equals(TrayIdentity(option), saved, StringComparison.OrdinalIgnoreCase));
+        bool restored = string.IsNullOrEmpty(saved) || tray.SelectedItem is TrayChoice;
+        if (tray.SelectedIndex < 0) tray.SelectedIndex = 0;
+        return restored;
     }
 
     private static bool IsAsymmetricPreset(LayoutMode mode) => mode is LayoutMode.TwoPlusOne or LayoutMode.OnePlusTwo;
@@ -513,7 +553,8 @@ internal sealed partial class PreviewWindow : Window
         }
         string? queue = printers.SelectedItem as string;
         var choice = paper.SelectedItem as PaperChoice;
-        var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice));
+        var selectedTray = tray.SelectedItem as TrayChoice;
+        var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice, selectedTray));
         preview.Source = await CreateBitmapAsync(rendered.Pixels);
         resizePreview = rendered;
         FitPreviewSurface();
@@ -626,7 +667,7 @@ internal sealed partial class PreviewWindow : Window
 
         status.Text = $"Sending to {queue}…";
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
-            sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice);
+            sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
         if (sessionId is not null)
         {
             var path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path,
@@ -690,6 +731,7 @@ internal sealed partial class PreviewWindow : Window
         note.IsEnabled = applyNote.IsEnabled = !busy && selected >= 0 && mode != LayoutMode.Bypass;
         sides.IsEnabled = !busy && mode != LayoutMode.Booklet;
         paper.IsEnabled = !busy;
+        tray.IsEnabled = !busy && printers.SelectedItem is string && tray.Items.Count > 1;
         layoutMode.IsEnabled = !busy;
         orientation.IsEnabled = allowLayout && mode != LayoutMode.Booklet;
         borders.IsEnabled = allowLayout;

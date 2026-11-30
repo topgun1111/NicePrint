@@ -206,10 +206,10 @@ internal sealed partial class PreviewWindow
         }
         borders.Content = "Borders";
         enlarge.Content = "Enlarge";
-        foreach (var control in new Control[] { paper, orientation, frontColumns, frontRows, backColumns, backRows })
+        foreach (var control in new Control[] { paper, tray, orientation, frontColumns, frontRows, backColumns, backRows })
             Compact(control);
         // Keep labels beside their choices instead of using tall stacked WinUI headers.
-        foreach (var (label, choice) in new[] { ("Paper size", paper), ("Orientation", orientation) })
+        foreach (var (label, choice) in new[] { ("Paper size", paper), ("Paper source", tray), ("Orientation", orientation) })
         {
             choice.Header = null;
             AutomationProperties.SetName(choice, label);

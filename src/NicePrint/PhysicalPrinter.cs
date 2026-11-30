@@ -9,6 +9,11 @@ internal sealed record PaperChoice(string Name, int RawKind, int Width, int Heig
     public override string ToString() => Name;
 }
 
+internal sealed record TrayChoice(string Name, int RawKind)
+{
+    public override string ToString() => Name;
+}
+
 internal static class PhysicalPrinter
 {
     public static PaperChoice A4 { get; } = new("A4", (int)PaperKind.A4, 827, 1169);
@@ -25,12 +30,22 @@ internal static class PhysicalPrinter
             .Distinct().ToArray();
     }
 
-    public static PaperArea Measure(string? queue, PaperChoice? choice, bool landscape)
+    public static TrayChoice[] GetTrayOptions(string? queue)
+    {
+        if (queue is null)
+            return [];
+        return GetPrinter(queue).PaperSources.Cast<PaperSource>()
+            .Where(source => !string.IsNullOrWhiteSpace(source.SourceName))
+            .Select(source => new TrayChoice(source.SourceName, source.RawKind))
+            .Distinct().ToArray();
+    }
+
+    public static PaperArea Measure(string? queue, PaperChoice? choice, bool landscape, TrayChoice? tray = null)
     {
         if (queue is not null)
         {
             var printer = GetPrinter(queue);
-            var settings = ConfigurePage(printer.DefaultPageSettings, printer, choice, landscape);
+            var settings = ConfigurePage(printer.DefaultPageSettings, printer, choice, landscape, tray);
             return Describe(settings);
         }
 
@@ -41,7 +56,7 @@ internal static class PhysicalPrinter
     }
 
     public static Task SubmitAsync(PageWorkspace<PreviewDocument> source, string queue, string title, short copies, Duplex duplex,
-        SheetLayout layout, LayoutOptions options, PaperChoice? paper)
+        SheetLayout layout, LayoutOptions options, PaperChoice? paper, TrayChoice? tray = null)
     {
         return Task.Run(() =>
         {
@@ -63,21 +78,21 @@ internal static class PhysicalPrinter
             int side = 0;
             // Validate all side geometries before opening the destination spool job.
             var firstLandscape = SheetRenderer.IsLandscape(source, layout, 0);
-            ConfigurePage(job.DefaultPageSettings, job.PrinterSettings, paper, firstLandscape);
+            ConfigurePage(job.DefaultPageSettings, job.PrinterSettings, paper, firstLandscape, tray);
             var firstArea = Describe(job.DefaultPageSettings);
             bool mayMix = !options.IsBooklet && (options.Orientation == SheetOrientation.Auto || options.IsBypass);
             PaperArea? otherArea = null;
             for (int i = 0; i < layout.SideCount; i++)
             {
                 bool landscape = mayMix ? SheetRenderer.IsLandscape(source, layout, i) : firstLandscape;
-                var area = landscape == firstLandscape ? firstArea : otherArea ??= Measure(queue, paper, landscape);
+                var area = landscape == firstLandscape ? firstArea : otherArea ??= Measure(queue, paper, landscape, tray);
                 layout.Place(i, area.Printable, landscape);
             }
 
             job.QueryPageSettings += (_, args) =>
             {
                 bool landscape = SheetRenderer.IsLandscape(source, layout, side);
-                ConfigurePage(args.PageSettings, job.PrinterSettings, paper, landscape);
+                ConfigurePage(args.PageSettings, job.PrinterSettings, paper, landscape, tray);
             };
             job.PrintPage += (_, args) =>
             {
@@ -108,8 +123,16 @@ internal static class PhysicalPrinter
         return settings;
     }
 
-    private static PageSettings ConfigurePage(PageSettings settings, PrinterSettings printer, PaperChoice? choice, bool landscape)
+    private static PageSettings ConfigurePage(PageSettings settings, PrinterSettings printer, PaperChoice? choice, bool landscape, TrayChoice? tray)
     {
+        // Use the original driver object, including custom bin identifiers. Never silently
+        // fall back to another source when the user has selected a specific tray.
+        if (tray is not null)
+        {
+            settings.PaperSource = printer.PaperSources.Cast<PaperSource>().FirstOrDefault(item =>
+                item.RawKind == tray.RawKind && string.Equals(item.SourceName, tray.Name, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"Paper source '{tray.Name}' is no longer available. Refresh printers and choose a tray.");
+        }
         if (choice is not null &&
             (settings.PaperSize.RawKind != choice.RawKind || settings.PaperSize.Width != choice.Width ||
                 settings.PaperSize.Height != choice.Height))
