@@ -125,7 +125,7 @@ internal static class PhysicalPrinter
     private static PaperArea Describe(PageSettings settings)
     {
         var size = settings.Bounds.Size;
-        var area = RectangleF.Intersect(settings.PrintableArea, new RectangleF(0, 0, size.Width, size.Height));
+        var area = PrintGeometry.PrintableOnSheet(size, settings.PrintableArea);
         if (area.Width <= 0 || area.Height <= 0)
             throw new InvalidOperationException("The printer reported no printable area for this paper size.");
         return new PaperArea(size, area);

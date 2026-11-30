@@ -21,6 +21,29 @@ public static class PrintGeometry
             || name.EndsWith(@"\NicePrint", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static RectangleF PrintableOnSheet(SizeF paper, RectangleF reported)
+    {
+        var sheet = new RectangleF(PointF.Empty, paper);
+        var clipped = RectangleF.Intersect(sheet, reported);
+        if (paper.Width == paper.Height || reported.Width == reported.Height ||
+            (paper.Width > paper.Height) == (reported.Width > reported.Height))
+            return clipped;
+
+        // Some landscape drivers already orient the device coordinates before
+        // System.Drawing swaps their axes. Recover only if transposing explains
+        // a material loss at the sheet edge and fits the requested paper.
+        var swapped = new RectangleF(reported.Y, reported.X, reported.Height, reported.Width);
+        const float roundingTolerance = 2;
+        if (swapped.Left < -roundingTolerance || swapped.Top < -roundingTolerance ||
+            swapped.Right > sheet.Right + roundingTolerance || swapped.Bottom > sheet.Bottom + roundingTolerance)
+            return clipped;
+
+        var corrected = RectangleF.Intersect(sheet, swapped);
+        return corrected.Width * corrected.Height > clipped.Width * clipped.Height * 1.05f
+            ? corrected
+            : clipped;
+    }
+
     public static RectangleF Fit(SizeF source, RectangleF target, bool enlarge = true)
     {
         if (source.Width <= 0 || source.Height <= 0 || target.Width <= 0 || target.Height <= 0)

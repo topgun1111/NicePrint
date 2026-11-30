@@ -101,6 +101,22 @@ var removed = workspace.Remove(0);
 Check(workspace.Count == 2 && workspace[0].Source == "first", "deleting leaves the remaining job in order");
 workspace.Restore(0, removed);
 Check(workspace.Count == 3 && workspace[0].Note == "Teacher copy", "undo restores the source and its note");
+var landscapeA4 = new SizeF(1169, 827);
+var reversedDriverArea = new RectangleF(18, 15, 792, 1137);
+var correctedPrintable = PrintGeometry.PrintableOnSheet(landscapeA4, reversedDriverArea);
+Check(correctedPrintable == new RectangleF(15, 18, 1137, 792), "landscape driver metrics map to the whole sheet");
+var centered = new SheetLayout(2, options with { Mode = LayoutMode.TwoAcross }).Place(0, correctedPrintable, true);
+Check(centered[0].Bounds.X == 15 && centered[1].Bounds.Right == 1152 &&
+    centered[0].Bounds.Width == centered[1].Bounds.Width, "2 across fills both usable halves");
+Check(PrintGeometry.PrintableOnSheet(landscapeA4, correctedPrintable) == correctedPrintable,
+    "properly oriented landscape coordinates stay intact");
+var portraitA4 = new SizeF(827, 1169);
+Check(PrintGeometry.PrintableOnSheet(portraitA4, reversedDriverArea) == reversedDriverArea,
+    "properly oriented portrait coordinates stay intact");
+var narrowRegion = new RectangleF(20, 20, 250, 750);
+Check(PrintGeometry.PrintableOnSheet(landscapeA4, narrowRegion) == narrowRegion,
+    "a narrow but valid printable region is preserved");
+
 Console.WriteLine($"Passed {checks} NicePrint checks.");
 
 void Check(bool condition, string name)
