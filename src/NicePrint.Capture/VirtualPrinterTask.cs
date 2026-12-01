@@ -49,14 +49,14 @@ public sealed class VirtualPrinterTask : IBackgroundTask
             sender.VirtualPrinterDataAvailable -= OnData;
             var status = PrintWorkflowSubmittedStatus.Failed;
             StorageFile? captured = null;
-            string? submittedPath = null;
+            string? acceptedPath = null;
             try
             {
                 cancellation.Token.ThrowIfCancellationRequested();
                 string id = args.Configuration.SessionId;
                 var folder = ApplicationData.Current.TemporaryFolder;
-                submittedPath = Path.Combine(folder.Path, PrintGeometry.SessionFile(id, ".submitted"));
-                File.Delete(submittedPath);
+                acceptedPath = Path.Combine(folder.Path, PrintGeometry.SessionFile(id, ".accepted"));
+                File.Delete(acceptedPath);
                 captured = await folder.CreateFileAsync(PrintGeometry.SessionFile(id, ".pdf"),
                     CreationCollisionOption.ReplaceExisting);
                 using (var stream = await captured.OpenAsync(FileAccessMode.ReadWrite))
@@ -72,14 +72,10 @@ public sealed class VirtualPrinterTask : IBackgroundTask
                 }
 
                 var result = await args.UILauncher.LaunchAndCompleteUIAsync().AsTask(cancellation.Token);
-                status = result switch
-                {
-                    PrintWorkflowUICompletionStatus.Completed when File.Exists(submittedPath) =>
-                        PrintWorkflowSubmittedStatus.Succeeded,
-                    PrintWorkflowUICompletionStatus.Completed or PrintWorkflowUICompletionStatus.UserCanceled =>
-                        PrintWorkflowSubmittedStatus.Canceled,
-                    _ => PrintWorkflowSubmittedStatus.Failed
-                };
+                // The receiver acknowledges only after publishing its independent PDF copy.
+                status = File.Exists(acceptedPath) ? PrintWorkflowSubmittedStatus.Succeeded :
+                    result is PrintWorkflowUICompletionStatus.Completed or PrintWorkflowUICompletionStatus.UserCanceled
+                        ? PrintWorkflowSubmittedStatus.Canceled : PrintWorkflowSubmittedStatus.Failed;
             }
             catch (OperationCanceledException)
             {
@@ -95,8 +91,8 @@ public sealed class VirtualPrinterTask : IBackgroundTask
                 {
                     if (captured is not null)
                         await captured.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                    if (submittedPath is not null)
-                        File.Delete(submittedPath);
+                    if (acceptedPath is not null)
+                        File.Delete(acceptedPath);
                 }
                 catch (Exception error)
                 {

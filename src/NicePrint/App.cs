@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Dispatching;
+using NicePrint.Core;
+using Windows.ApplicationModel;
 using Microsoft.Windows.AppLifecycle;
 using Windows.Graphics.Printing.Workflow;
 using Windows.Storage;
@@ -10,6 +13,8 @@ public sealed partial class App : Application
 {
     private PreviewWindow? window;
     private bool smokeTest;
+    private const string WorkspaceKey = "NicePrint.Workspace.v1";
+    private PrintWorkflowJobUISession? captureSession;
 
     public App()
     {
@@ -18,18 +23,47 @@ public sealed partial class App : Application
         InitializeComponent();
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         smokeTest |= args.Arguments == "--startup-smoke-test";
         try
         {
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-            var job = activation?.Data as PrintWorkflowJobActivatedEventArgs;
-            window = new PreviewWindow(job?.Session);
+            // Print workflow activation is job-specific: do not redirect its WinRT session.
+            // A short-lived, windowless receiver hands off the PDF to the normal workspace.
+            if (activation?.Data is PrintWorkflowJobActivatedEventArgs job)
+            {
+                StartJobReceiver(job.Session);
+                return;
+            }
+
+            var primary = AppInstance.FindOrRegisterForKey(WorkspaceKey);
+            if (!primary.IsCurrent)
+            {
+                try
+                {
+                    if (activation is not null)
+                        await primary.RedirectActivationToAsync(activation);
+                }
+                catch (Exception error) { WriteFailure(error); }
+                Exit();
+                return;
+            }
+
+            var dispatcher = DispatcherQueue.GetForCurrentThread();
+            primary.Activated += (_, _) => dispatcher.TryEnqueue(() =>
+            {
+                if (window is null) return;
+                if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter &&
+                    presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
+                    presenter.Restore();
+                window.Activate();
+            });
+            window = new PreviewWindow();
             if (smokeTest && window.Content is FrameworkElement root)
                 root.Loaded += (_, _) => WriteSmokeReady();
             window.Activate();
-            window.StartCapture();
+            window.StartWorkspace();
         }
         catch (Exception error)
         {
@@ -40,6 +74,53 @@ public sealed partial class App : Application
                     $"Startup log: {LogPath("NicePrint-startup.log")}",
                     "NicePrint startup error", 0x10);
             Exit();
+        }
+    }
+
+    private void StartJobReceiver(PrintWorkflowJobUISession session)
+    {
+        captureSession = session;
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        session.VirtualPrinterUIDataAvailable += Receive;
+        session.Start();
+
+        void Receive(PrintWorkflowJobUISession sender, PrintWorkflowVirtualPrinterUIEventArgs args)
+        {
+            sender.VirtualPrinterUIDataAvailable -= Receive;
+            var deferral = args.GetDeferral();
+            if (!dispatcher.TryEnqueue(async () =>
+            {
+                try
+                {
+                    string temp = ApplicationData.Current.TemporaryFolder.Path;
+                    string id = args.Configuration.SessionId;
+                    CaptureInbox.Publish(temp,
+                        Path.Combine(temp, PrintGeometry.SessionFile(id, ".pdf")),
+                        args.Configuration.JobTitle);
+                    // The virtual printer has delivered its document, not physically printed it.
+                    // The workspace owns a separate copy and can reprint it later.
+                    File.WriteAllBytes(Path.Combine(temp, PrintGeometry.SessionFile(id, ".accepted")), []);
+                    if (!AppInstance.GetInstances().Any(instance => instance.Key == WorkspaceKey))
+                    {
+                        var entries = await Package.Current.GetAppListEntriesAsync();
+                        var entry = entries.FirstOrDefault(item =>
+                            item.AppInfo.AppUserModelId == Package.Current.Id.FamilyName + "!App");
+                        if (entry is null || !await entry.LaunchAsync())
+                            throw new InvalidOperationException("The captured job is queued, but the workspace could not be opened. Open NicePrint from Start to retrieve it.");
+                    }
+                }
+                catch (Exception error)
+                {
+                    WriteFailure(error);
+                    MessageBox(IntPtr.Zero, error.Message, "NicePrint capture", 0x10);
+                }
+                finally
+                {
+                    try { deferral.Complete(); }
+                    finally { captureSession = null; Exit(); }
+                }
+            }))
+                deferral.Complete();
         }
     }
 

@@ -8,8 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using NicePrint.Core;
-using Windows.Foundation;
-using Windows.Graphics.Printing.Workflow;
+using Microsoft.UI.Dispatching;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
@@ -19,7 +18,9 @@ namespace NicePrint;
 
 internal sealed partial class PreviewWindow : Window
 {
-    private readonly PrintWorkflowJobUISession? session;
+    private readonly string inboxRoot = ApplicationData.Current.TemporaryFolder.Path;
+    private readonly string workspaceFolder = Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "NicePrint-workspace-" + Guid.NewGuid().ToString("N"));
+    private DispatcherQueueTimer? inboxTimer;
     private string jobTitle = "Print preview";
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock counter = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -63,19 +64,15 @@ internal sealed partial class PreviewWindow : Window
     private SheetLayout? sheetLayout;
     private LayoutOptions? renderedOptions;
     private bool previewReady;
-    private string? sessionId;
-    private Deferral? sessionDeferral;
     private bool busy;
     private bool closing;
-    private bool allowClose;
     private int page;
     private readonly SideWheelNavigator wheel = new();
     private bool wheelNavigating;
     private int wheelTarget;
 
-    public PreviewWindow(PrintWorkflowJobUISession? session)
+    public PreviewWindow()
     {
-        this.session = session;
         Title = "NicePrint";
         try
         {
@@ -100,14 +97,13 @@ internal sealed partial class PreviewWindow : Window
 
         Content = CreateClassicWorkspace();
 
-        AppWindow.Closing += (_, args) => args.Cancel = busy && !allowClose;
+        AppWindow.Closing += (_, args) => args.Cancel = busy;
         Closed += (_, _) =>
         {
             closing = true;
-            if (session is not null)
-                session.VirtualPrinterUIDataAvailable -= OnJob;
-            sessionDeferral?.Complete();
-            sessionDeferral = null;
+            inboxTimer?.Stop();
+            try { if (Directory.Exists(workspaceFolder)) Directory.Delete(workspaceFolder, true); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Workspace cleanup: {0}", error.Message); }
         };
 
         open.Click += async (_, _) => await RunAsync(OpenFileAsync);
@@ -165,48 +161,59 @@ internal sealed partial class PreviewWindow : Window
         undo.Click += async (_, _) => await RunAsync(RestorePageAsync);
         applyNote.Click += async (_, _) => await RunAsync(ApplyNoteAsync);
         UpdateControls();
-        if (session is null)
-            status.Text = "Add PDFs or images, or select NicePrint from a Windows Print dialog.";
+        status.Text = "Add PDFs or images, or select NicePrint from a Windows Print dialog.";
     }
 
-    public void StartCapture()
+    public void StartWorkspace()
     {
-        if (session is null)
-        {
-            _ = RunAsync(RefreshPrintersAsync);
-            return;
-        }
+        inboxTimer = DispatcherQueue.CreateTimer();
+        inboxTimer.Interval = TimeSpan.FromMilliseconds(500);
+        inboxTimer.Tick += async (_, _) => await ReceivePendingAsync();
+        inboxTimer.Start();
+        _ = RunAsync(RefreshPrintersAsync);
+    }
 
-        status.Text = "Waiting for the Windows print job…";
-        session.VirtualPrinterUIDataAvailable += OnJob;
-        try { session.Start(); }
+    private async Task ReceivePendingAsync()
+    {
+        if (busy || closing) return;
+        string[] pending;
+        try { pending = CaptureInbox.Pending(inboxRoot); }
         catch (Exception error)
         {
-            status.Text = $"Windows could not start the print preview (0x{error.HResult:X8}).";
+            status.Text = $"Could not read incoming jobs: {error.Message}";
+            return;
         }
-    }
+        if (pending.Length == 0) return;
 
-    private void OnJob(PrintWorkflowJobUISession sender, PrintWorkflowVirtualPrinterUIEventArgs args)
-    {
-        var deferral = args.GetDeferral();
-        if (!DispatcherQueue.TryEnqueue(async () =>
+        // All changes to the workspace are serialized by RunAsync. A job arriving
+        // during printing or another operation stays on disk until the next tick.
+        await RunAsync(async () =>
         {
-            if (closing || sessionDeferral is not null)
+            int firstAdded = source.Count;
+            int failed = 0;
+            foreach (string path in pending)
             {
-                deferral.Complete();
-                return;
+                try
+                {
+                    var captured = CaptureInbox.Claim(path, workspaceFolder);
+                    var file = await StorageFile.GetFileFromPathAsync(captured.PdfPath);
+                    var document = await PreviewDocument.OpenAsync(file);
+                    source.Add(document, string.IsNullOrWhiteSpace(captured.Title) ? "Print job" : captured.Title, document.Count);
+                }
+                catch (Exception error)
+                {
+                    failed++;
+                    System.Diagnostics.Trace.TraceError("Incoming job: {0}", error);
+                }
             }
-
-            sessionDeferral = deferral;
-            await RunAsync(async () =>
+            if (source.Count > firstAdded)
             {
-                sessionId = args.Configuration.SessionId;
-                var file = await ApplicationData.Current.TemporaryFolder.GetFileAsync(
-                    PrintGeometry.SessionFile(sessionId, ".pdf"));
-                await LoadAsync(file, args.Configuration.JobTitle);
-            });
-        }))
-            deferral.Complete();
+                removedPage = null;
+                await UpdateWorkspaceAsync(firstAdded);
+            }
+            if (failed > 0)
+                status.Text = $"{failed} incoming job(s) could not be opened. Other documents remain available.";
+        });
     }
 
     private async Task OpenFileAsync()
@@ -228,14 +235,6 @@ internal sealed partial class PreviewWindow : Window
             source.Add(document, name, document.Count);
         removedPage = null;
         await UpdateWorkspaceAsync(firstAdded);
-    }
-
-    private async Task LoadAsync(StorageFile file, string name)
-    {
-        status.Text = "Rendering the first sheet…";
-        var document = await PreviewDocument.OpenAsync(file);
-        source.Add(document, string.IsNullOrWhiteSpace(name) ? "Print job" : name, document.Count);
-        await UpdateWorkspaceAsync(0);
     }
 
     private async Task UpdateWorkspaceAsync(int selected)
@@ -668,24 +667,6 @@ internal sealed partial class PreviewWindow : Window
         status.Text = $"Sending to {queue}…";
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
             sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
-        if (sessionId is not null)
-        {
-            var path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path,
-                PrintGeometry.SessionFile(sessionId, ".submitted"));
-            try { File.WriteAllBytes(path, []); }
-            catch (Exception error)
-            {
-                status.Text = $"Sent to {queue}, but Windows could not update the NicePrint job (0x{error.HResult:X8}).";
-                ToolTipService.SetToolTip(print, "Job sent");
-                allowClose = true;
-                return;
-            }
-
-            allowClose = true;
-            Close();
-            return;
-        }
-
         status.Text = $"Sent to {queue}. Check its Windows queue for delivery status.";
     }
 
@@ -712,8 +693,8 @@ internal sealed partial class PreviewWindow : Window
 
     private void UpdateControls()
     {
-        open.IsEnabled = !busy && (session is null || sessionDeferral is not null);
-        refresh.IsEnabled = !busy && (session is null || sessionDeferral is not null);
+        open.IsEnabled = !busy;
+        refresh.IsEnabled = !busy;
         printers.IsEnabled = !busy;
         copies.IsEnabled = !busy;
         var mode = (LayoutMode)layoutMode.SelectedIndex;
@@ -739,7 +720,7 @@ internal sealed partial class PreviewWindow : Window
         grayscale.IsEnabled = allowLayout;
         lighten.IsEnabled = allowLayout;
         pageTags.IsEnabled = allowLayout;
-        print.IsEnabled = !busy && !allowClose && previewReady && printers.SelectedItem is string;
+        print.IsEnabled = !busy && previewReady && printers.SelectedItem is string;
         previous.IsEnabled = !busy && sheetLayout is not null && page > 0;
         next.IsEnabled = !busy && sheetLayout is not null && page < sheetLayout.SideCount - 1;
         UpdateResizeControls();

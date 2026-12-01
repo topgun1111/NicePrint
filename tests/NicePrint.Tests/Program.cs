@@ -11,6 +11,29 @@ Check(!PrintGeometry.IsNicePrintQueue("Brother DCP-T830DW"), "physical queue all
 var first = PrintGeometry.SessionFile("../first", ".pdf");
 Check(first.Length == 68 && first[..64].All(Uri.IsHexDigit), "safe session path");
 Check(first != PrintGeometry.SessionFile("../second", ".pdf"), "isolated jobs");
+string inboxRoot = Path.Combine(Path.GetTempPath(), "NicePrint-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(inboxRoot);
+try
+{
+    string input = Path.Combine(inboxRoot, "original.pdf");
+    string workspaceFolder = Path.Combine(inboxRoot, "workspace");
+    File.WriteAllText(input, "first document");
+    CaptureInbox.Publish(inboxRoot, input, "First image");
+    File.WriteAllText(input, "second document");
+    CaptureInbox.Publish(inboxRoot, input, "Second image");
+    File.Delete(input);
+    Directory.CreateDirectory(Path.Combine(inboxRoot, "NicePrint-inbox", "partial.staging"));
+    var pending = CaptureInbox.Pending(inboxRoot);
+    Check(pending.Length == 2, "only complete captured jobs are visible");
+    var capturedA = CaptureInbox.Claim(pending[0], workspaceFolder);
+    var capturedB = CaptureInbox.Claim(pending[1], workspaceFolder);
+    Check(capturedA.Title == "First image" && capturedB.Title == "Second image", "jobs retain titles and arrival order");
+    Check(File.ReadAllText(capturedA.PdfPath) == "first document" &&
+        File.ReadAllText(capturedB.PdfPath) == "second document", "workspace retains independent copies after spool cleanup");
+    Check(CaptureInbox.Pending(inboxRoot).Length == 0, "claimed jobs are not imported again");
+    Check(File.ReadAllText(capturedA.PdfPath) == "first document", "captured file can be read repeatedly");
+}
+finally { Directory.Delete(inboxRoot, true); }
 var options = new LayoutOptions(LayoutMode.One, SheetOrientation.Auto, false, 0, 0,
     false, true, false, false, false);
 var twoUp = new SheetLayout(5, options with { Mode = LayoutMode.Two, Duplex = true, Gutter = 10, Binding = 10 });
