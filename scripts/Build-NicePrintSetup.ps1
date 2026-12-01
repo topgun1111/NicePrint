@@ -88,6 +88,7 @@ internal static class PayloadHashes
         Write-Host "Setup installed $($app.PackageFullName) and registered $($queue.Name)."
         $startupScript = Join-Path $PSScriptRoot 'Test-NicePrintStartup.ps1'
         & $startupScript -PackageFamilyName $app.PackageFamilyName
+        & $startupScript -PackageFamilyName $app.PackageFamilyName -FeatureTest
 
         # Exercise a real version upgrade with an older NicePrint preview still open.
         Remove-AppxPackage -Package $app.PackageFullName

@@ -63,7 +63,11 @@ public sealed partial class App : Application
             if (smokeTest && window.Content is FrameworkElement root)
                 root.Loaded += (_, _) => WriteSmokeReady();
             window.Activate();
-            window.StartWorkspace();
+            if (args.Arguments == "--feature-smoke-test" ||
+                Environment.GetCommandLineArgs().Contains("--feature-smoke-test", StringComparer.Ordinal))
+                await window.RunFeatureSmokeAsync();
+            else
+                window.StartWorkspace();
         }
         catch (Exception error)
         {

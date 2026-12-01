@@ -175,7 +175,7 @@ internal sealed partial class PreviewWindow : Window
 
     private async Task ReceivePendingAsync()
     {
-        if (busy || closing) return;
+        if (busy || closing || resizeDrag is not null) return;
         string[] pending;
         try { pending = CaptureInbox.Pending(inboxRoot); }
         catch (Exception error)
@@ -190,6 +190,8 @@ internal sealed partial class PreviewWindow : Window
         await RunAsync(async () =>
         {
             int firstAdded = source.Count;
+            int selectedBefore = pages.SelectedIndex;
+            string noteDraft = note.Text;
             int failed = 0;
             foreach (string path in pending)
             {
@@ -208,8 +210,8 @@ internal sealed partial class PreviewWindow : Window
             }
             if (source.Count > firstAdded)
             {
-                removedPage = null;
-                await UpdateWorkspaceAsync(firstAdded);
+                await UpdateWorkspaceAsync(selectedBefore >= 0 ? selectedBefore : firstAdded);
+                if (selectedBefore >= 0) note.Text = noteDraft;
             }
             if (failed > 0)
                 status.Text = $"{failed} incoming job(s) could not be opened. Other documents remain available.";
@@ -226,15 +228,41 @@ internal sealed partial class PreviewWindow : Window
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count == 0)
             return;
-        var documents = new List<(PreviewDocument Document, string Name)>();
-        foreach (var file in files)
-            documents.Add((await PreviewDocument.OpenAsync(file), file.Name));
-
         int firstAdded = source.Count;
-        foreach (var (document, name) in documents)
-            source.Add(document, name, document.Count);
-        removedPage = null;
-        await UpdateWorkspaceAsync(firstAdded);
+        int failed = 0;
+        foreach (var file in files)
+        {
+            try { await ImportFileAsync(file); }
+            catch (Exception error)
+            {
+                failed++;
+                System.Diagnostics.Trace.TraceWarning("Import {0}: {1}", file.Name, error.Message);
+            }
+        }
+        if (source.Count > firstAdded)
+            await UpdateWorkspaceAsync(firstAdded);
+        if (failed > 0)
+            status.Text = $"Imported {files.Count - failed} file(s); {failed} could not be opened. Existing pages are retained.";
+    }
+
+    private async Task ImportFileAsync(StorageFile file)
+    {
+        // Keep a private copy: a moved, deleted or overwritten original must not
+        // break a workspace that is still open for repeat printing.
+        Directory.CreateDirectory(workspaceFolder);
+        var folder = await StorageFolder.GetFolderFromPathAsync(workspaceFolder);
+        StorageFile copy = await file.CopyAsync(folder, Guid.NewGuid().ToString("N") + file.FileType);
+        try
+        {
+            var document = await PreviewDocument.OpenAsync(copy);
+            source.Add(document, file.Name, document.Count);
+        }
+        catch
+        {
+            try { await copy.DeleteAsync(StorageDeleteOption.PermanentDelete); }
+            catch (Exception cleanup) { System.Diagnostics.Trace.TraceWarning(cleanup.Message); }
+            throw;
+        }
     }
 
     private async Task UpdateWorkspaceAsync(int selected)
@@ -689,6 +717,11 @@ internal sealed partial class PreviewWindow : Window
             return;
         }
 
+        await CreatePrintedPdfAsync(queue, count, layout, options, destination);
+    }
+
+    private async Task CreatePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options, StorageFile destination)
+    {
         // Print to an unused local file first. The picker may create a placeholder
         // or select a cloud file; do not hand either path directly to the driver.
         string temporary = Path.Combine(inboxRoot, $"NicePrint-output-{Guid.NewGuid():N}.pdf");
@@ -747,9 +780,10 @@ internal sealed partial class PreviewWindow : Window
         try { await operation(); }
         catch (Exception error)
         {
-            status.Text = error is InvalidOperationException or InvalidPrinterException
+            System.Diagnostics.Trace.TraceError("NicePrint operation: {0}", error);
+            status.Text = error is InvalidOperationException or InvalidPrinterException or InvalidDataException
                 ? error.Message
-                : $"NicePrint could not complete the operation (0x{error.HResult:X8}).";
+                : $"NicePrint could not complete the operation: {error.Message} (0x{error.HResult:X8}).";
         }
         finally
         {

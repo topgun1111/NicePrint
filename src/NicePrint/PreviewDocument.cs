@@ -27,7 +27,11 @@ internal sealed class PreviewDocument
             if (pdf.PageCount == 0)
                 throw new InvalidDataException("The PDF contains no pages.");
         }
-        return new PreviewDocument(file, pdf);
+        var document = new PreviewDocument(file, pdf);
+        // Reject unreadable images before they can poison the entire workspace.
+        if (pdf is null)
+            await document.GetSizeAsync(0);
+        return document;
     }
 
     // PDF dimensions are in 1/96-inch units. Printer layout uses 1/100-inch units.

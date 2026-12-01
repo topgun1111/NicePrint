@@ -18,6 +18,8 @@ Microsoft Print to PDF uses NicePrint's own Save As dialog instead of relying on
 
 ## Verification
 
+The packaged Windows feature smoke test opens real PNG, JPEG, BMP and PDF fixtures, checks invalid-image isolation and independent copies, collects an inbox PDF, renders every supported layout and side, exercises page editing and image effects, and checks repeated PDF output when Microsoft's PDF printer is installed on the runner. It runs after clean installation. The runner reports an explicit skip if the Microsoft PDF printer is unavailable; physical printer delivery, actual OS virtual-printer activation, file-picker interaction, pointer gestures and visual quality still require desktop testing. Incoming jobs no longer interrupt a resize drag or replace an unfinished note; imported files are copied into the workspace so removing or overwriting the originals does not affect repeat printing.
+
 Run the dependency-free core checks with `dotnet run --project tests/NicePrint.Tests`. The Windows workflow checks the MSIX metadata, signs the package with a preview certificate, and tests deployment through the MSIX and the one-file Setup in a disposable Windows runner before creating a GitHub prerelease.
 
 ### Install the preview
