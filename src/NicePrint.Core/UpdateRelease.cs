@@ -17,7 +17,7 @@ public sealed record UpdateRelease(Version Version, string Tag, string Notes, Up
             if (item.GetProperty("draft").GetBoolean()) continue;
             string tag = item.GetProperty("tag_name").GetString() ?? "";
             var match = TagPattern.Match(tag);
-            if (!match.Success || !Version.TryParse(match.Groups[1].Value + ".0", out var version)) continue;
+            if (!match.Success || !System.Version.TryParse(match.Groups[1].Value + ".0", out var version)) continue;
             var assets = item.GetProperty("assets").EnumerateArray().Select(asset => new UpdateAsset(
                 asset.GetProperty("id").GetInt64(), asset.GetProperty("name").GetString() ?? "",
                 asset.GetProperty("size").GetInt64())).ToArray();
