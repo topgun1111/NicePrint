@@ -21,6 +21,11 @@ public static class PrintGeometry
             || name.EndsWith(@"\NicePrint", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsMicrosoftPdfQueue(string? name) =>
+        string.Equals(name, "Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase) ||
+        (name?.StartsWith("Microsoft Print to PDF (Copy ", StringComparison.OrdinalIgnoreCase) == true &&
+         name.EndsWith(")", StringComparison.Ordinal));
+
     public static RectangleF PrintableOnSheet(SizeF paper, RectangleF reported)
     {
         var sheet = new RectangleF(PointF.Empty, paper);

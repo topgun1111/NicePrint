@@ -56,8 +56,11 @@ internal static class PhysicalPrinter
     }
 
     public static Task SubmitAsync(PageWorkspace<PreviewDocument> source, string queue, string title, short copies, Duplex duplex,
-        SheetLayout layout, LayoutOptions options, PaperChoice? paper, TrayChoice? tray = null)
+        SheetLayout layout, LayoutOptions options, PaperChoice? paper, TrayChoice? tray = null, string? outputPdf = null)
     {
+        bool pdf = PrintGeometry.IsMicrosoftPdfQueue(queue);
+        if (pdf != (outputPdf is not null))
+            throw new InvalidOperationException("Select a PDF output filename before printing to Microsoft Print to PDF.");
         return Task.Run(() =>
         {
             using var job = new PrintDocument
@@ -67,15 +70,29 @@ internal static class PhysicalPrinter
                 PrinterSettings = GetPrinter(queue),
                 OriginAtMargins = false
             };
-            if (copies > Math.Max(1, (int)job.PrinterSettings.MaximumCopies))
-                throw new InvalidOperationException("The printer does not support that many copies.");
-            if (duplex != Duplex.Simplex && !job.PrinterSettings.CanDuplex)
-                throw new InvalidOperationException("The selected printer does not support double-sided printing.");
-            job.PrinterSettings.Copies = copies;
-            if (job.PrinterSettings.CanDuplex)
-                job.PrinterSettings.Duplex = duplex;
+            if (pdf)
+            {
+                // Suppress the driver's unowned save prompt. Render all front/back
+                // sides into the PDF, with collated copies generated in software.
+                job.PrinterSettings.PrintToFile = true;
+                job.PrinterSettings.PrintFileName = outputPdf!;
+                job.PrinterSettings.Copies = 1;
+                if (job.PrinterSettings.CanDuplex)
+                    job.PrinterSettings.Duplex = Duplex.Simplex;
+            }
+            else
+            {
+                if (copies > Math.Max(1, (int)job.PrinterSettings.MaximumCopies))
+                    throw new InvalidOperationException("The printer does not support that many copies.");
+                if (duplex != Duplex.Simplex && !job.PrinterSettings.CanDuplex)
+                    throw new InvalidOperationException("The selected printer does not support double-sided printing.");
+                job.PrinterSettings.Copies = copies;
+                if (job.PrinterSettings.CanDuplex)
+                    job.PrinterSettings.Duplex = duplex;
+            }
 
-            int side = 0;
+            int printed = 0;
+            int totalSides = checked(layout.SideCount * (pdf ? copies : 1));
             // Resolve and validate all sheet plans before opening the spool job.
             // Reuse both driver measurements across the job, and compute each
             // physical sheet only once (front and back share its orientation).
@@ -99,10 +116,12 @@ internal static class PhysicalPrinter
             ConfigurePage(job.DefaultPageSettings, job.PrinterSettings, paper, plans[0].Landscape, tray);
             job.QueryPageSettings += (_, args) =>
             {
+                int side = printed % layout.SideCount;
                 ConfigurePage(args.PageSettings, job.PrinterSettings, paper, plans[side].Landscape, tray);
             };
             job.PrintPage += (_, args) =>
             {
+                int side = printed % layout.SideCount;
                 var graphics = args.Graphics ?? throw new InvalidOperationException("No printer graphics surface was provided.");
                 var area = Describe(args.PageSettings).Printable;
                 var state = graphics.Save();
@@ -115,7 +134,7 @@ internal static class PhysicalPrinter
                         arrangement: plans[side].GridFor(side, layout.OrientationSide(side)));
                 }
                 finally { graphics.Restore(state); }
-                args.HasMorePages = ++side < layout.SideCount;
+                args.HasMorePages = ++printed < totalSides;
             };
             job.Print();
         });

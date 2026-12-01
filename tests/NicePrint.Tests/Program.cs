@@ -8,6 +8,10 @@ Check(PrintGeometry.Fit(new SizeF(400, 100), printable) == new RectangleF(5, 35,
 Check(PrintGeometry.IsNicePrintQueue("niceprint"), "virtual queue exclusion");
 Check(PrintGeometry.IsNicePrintQueue("NicePrint (Copy 1)"), "duplicate queue exclusion");
 Check(!PrintGeometry.IsNicePrintQueue("Brother DCP-T830DW"), "physical queue allowed");
+Check(PrintGeometry.IsMicrosoftPdfQueue("Microsoft Print to PDF"), "Microsoft PDF destination");
+Check(PrintGeometry.IsMicrosoftPdfQueue("microsoft print to pdf (Copy 1)"), "duplicate Microsoft PDF destination");
+Check(!PrintGeometry.IsMicrosoftPdfQueue("Brother DCP-T830DW") &&
+    !PrintGeometry.IsMicrosoftPdfQueue(null), "physical and missing printers do not request PDF output");
 var first = PrintGeometry.SessionFile("../first", ".pdf");
 Check(first.Length == 68 && first[..64].All(Uri.IsHexDigit), "safe session path");
 Check(first != PrintGeometry.SessionFile("../second", ".pdf"), "isolated jobs");

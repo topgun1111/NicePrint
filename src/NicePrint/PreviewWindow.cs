@@ -664,10 +664,78 @@ internal sealed partial class PreviewWindow : Window
             _ => Duplex.Simplex
         };
 
+        if (PrintGeometry.IsMicrosoftPdfQueue(queue))
+        {
+            await SavePrintedPdfAsync(queue, (short)value, sheetLayout, renderedOptions);
+            return;
+        }
+
         status.Text = $"Sending to {queue}…";
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
             sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
         status.Text = $"Sent to {queue}. Check its Windows queue for delivery status.";
+    }
+
+    private async Task SavePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options)
+    {
+        var picker = new FileSavePicker { SuggestedFileName = "NicePrint" };
+        picker.FileTypeChoices.Add("PDF document", new List<string> { ".pdf" });
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        status.Text = "Choose where to save the PDF…";
+        var destination = await picker.PickSaveFileAsync();
+        if (destination is null)
+        {
+            status.Text = "PDF save canceled. Your documents are still available.";
+            return;
+        }
+
+        // Print to an unused local file first. The picker may create a placeholder
+        // or select a cloud file; do not hand either path directly to the driver.
+        string temporary = Path.Combine(inboxRoot, $"NicePrint-output-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            status.Text = "Creating PDF…";
+            await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, count, Duplex.Simplex,
+                layout, options, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice, temporary);
+
+            int expectedPages = checked(layout.SideCount * count);
+            // The Windows spooler may finish writing after PrintDocument.Print returns.
+            // Confirm a readable PDF with the full page count before replacing the chosen file.
+            StorageFile? completed = null;
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            while (deadline.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                try
+                {
+                    if (File.Exists(temporary))
+                    {
+                        var candidate = await StorageFile.GetFileFromPathAsync(temporary);
+                        var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(candidate);
+                        if (pdf.PageCount == (uint)expectedPages)
+                        {
+                            completed = candidate;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception error)
+                {
+                    System.Diagnostics.Trace.TraceInformation("PDF output pending: {0}", error.Message);
+                }
+                await Task.Delay(250);
+            }
+
+            if (completed is null)
+                throw new InvalidOperationException("Microsoft Print to PDF did not produce a readable, complete PDF. Check its Windows printer queue and try again. Your documents remain available.");
+
+            await completed.CopyAndReplaceAsync(destination);
+            status.Text = $"Saved {expectedPages} PDF page(s) to {destination.Name}.";
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("PDF output cleanup: {0}", error.Message); }
+        }
     }
 
     private async Task RunAsync(Func<Task> operation)
@@ -721,6 +789,8 @@ internal sealed partial class PreviewWindow : Window
         lighten.IsEnabled = allowLayout;
         pageTags.IsEnabled = allowLayout;
         print.IsEnabled = !busy && previewReady && printers.SelectedItem is string;
+        ToolTipService.SetToolTip(print, PrintGeometry.IsMicrosoftPdfQueue(printers.SelectedItem as string)
+            ? "Save all printed sides as PDF" : "Send to printer");
         previous.IsEnabled = !busy && sheetLayout is not null && page > 0;
         next.IsEnabled = !busy && sheetLayout is not null && page < sheetLayout.SideCount - 1;
         UpdateResizeControls();
