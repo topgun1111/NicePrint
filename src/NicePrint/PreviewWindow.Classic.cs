@@ -23,9 +23,9 @@ internal sealed partial class PreviewWindow
     private readonly List<RadioButton> layoutRadios = [];
     private readonly List<Button> tabButtons = [];
     private readonly List<UIElement> tabPanels = [];
-    private readonly Button zoomIn = new(), zoomOut = new(), fitView = new(), panTool = new(),
-        selectTool = new(), noteTool = new(), gridTool = new(), undoTool = new(), fillTool = new(), deleteTool = new(),
-        rotateTool = new(), duplicateTool = new(), saveTool = new();
+    private readonly Button zoomIn = new(), zoomOut = new(), fitView = new(),
+        gridTool = new(), rotateTool = new(), saveTool = new(),
+        maintenanceTool = new(), queueTool = new();
     private bool syncingClassic;
     private bool panMode;
 
@@ -98,12 +98,21 @@ internal sealed partial class PreviewWindow
         Menu("Fill selected page", () => { if (CanFillSelected) _ = RunAsync(() => ApplyPlacementAsync(false, false)); });
         Menu("Fill this side", () => { if (CanFillSide) _ = RunAsync(() => ApplyPlacementAsync(true, false)); });
         Menu("Reset selected page size", () => { if (CanResetSelected) _ = RunAsync(() => ApplyPlacementAsync(false, true)); });
+        Menu("Undo page removal", () => { if (undo.IsEnabled) _ = RunAsync(RestorePageAsync); });
+        Menu("Hand tool — pan", () => { if (!busy && previewReady) SetPanMode(true); });
+        Menu("Select and resize page", () => { if (!busy && previewReady) SetPanMode(false); });
+        Menu("Edit selected page note", () => { if (note.IsEnabled) { ShowClassicTab(2); note.Focus(FocusState.Programmatic); } });
+        Menu("Remove selected page", () => { if (remove.IsEnabled) _ = RunAsync(RemovePageAsync); });
+        Menu("Repeat selected page", () => { if (!busy && pages.SelectedIndex >= 0) _ = RunAsync(DuplicateSelectedAsync); });
         menu.Flyout = flyout;
         Tool(print, "\uE749", "Send to printer");
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
         Tool(saveTool, "\uE74E", "Save visible sheet as PNG", ClassicBrush(219, 105, 22));
         Tool(rotateTool, "\uE7AD", "Rotate paper orientation (portrait / landscape)");
-        Tool(duplicateTool, "\uE8C8", "Repeat selected page");
+        Tool(maintenanceTool, "\uE90F", "Selected printer maintenance / printing preferences");
+        Tool(queueTool, "\uE8FD", "Open selected printer queue");
+        maintenanceTool.Click += (_, _) => OpenSelectedPrinterUi(PrinterUiAction.Preferences);
+        queueTool.Click += (_, _) => OpenSelectedPrinterUi(PrinterUiAction.Queue);
         Tool(previous, "\uE72B", "Previous printed side");
         Tool(next, "\uE72A", "Next printed side");
         Tool(zoomIn, "\uE8A3", "Zoom in");
@@ -121,18 +130,8 @@ internal sealed partial class PreviewWindow
             grids.Items.Add(item);
         }
         gridTool.Flyout = grids;
-        Tool(undoTool, "\uE7A7", "Undo page removal");
-        undoTool.Click += async (_, _) => { if (undo.IsEnabled) await RunAsync(RestorePageAsync); };
-        Tool(panTool, "\uE7C9", "Hand tool — pan with scrollbars or touch");
-        Tool(selectTool, "\uE7B0", "Select and resize page", ClassicBrush(33, 126, 37));
-        Tool(noteTool, "\uE8D2", "Edit selected page note", ClassicBrush(33, 126, 37));
-        Tool(fillTool, "\uE740", "Stretch selected page to fill its slot", ClassicBrush(33, 126, 37));
-        fillTool.Click += async (_, _) => { if (CanFillSelected) await RunAsync(() => ApplyPlacementAsync(false, false)); };
-        Tool(deleteTool, "\uE74D", "Remove selected page");
-        deleteTool.Click += async (_, _) => { if (remove.IsEnabled) await RunAsync(RemovePageAsync); };
         foreach (var item in new UIElement[] { menu, Rule(), print, saveTool, open, Rule(), previous, next,
-            Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), undoTool, Rule(), panTool, selectTool,
-            noteTool, fillTool, deleteTool, duplicateTool, rotateTool })
+            Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), rotateTool, maintenanceTool, queueTool })
             toolbar.Children.Add(item);
         root.Children.Add(new Border { Background = ClassicBrush(203, 203, 203), Child = new ScrollViewer {
             Content = toolbar, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -297,12 +296,8 @@ internal sealed partial class PreviewWindow
         zoomIn.Click += (_, _) => ZoomBy(1.25f);
         zoomOut.Click += (_, _) => ZoomBy(.8f);
         fitView.Click += (_, _) => classicViewport.ChangeView(0, 0, 1, true);
-        panTool.Click += (_, _) => SetPanMode(true);
-        selectTool.Click += (_, _) => SetPanMode(false);
-        noteTool.Click += (_, _) => { ShowClassicTab(2); note.Focus(FocusState.Programmatic); };
         saveTool.Click += async (_, _) => await RunAsync(ExportSideAsync);
         rotateTool.Click += async (_, _) => await RunAsync(RotateSheetAsync);
-        duplicateTool.Click += async (_, _) => await RunAsync(DuplicateSelectedAsync);
         SetPanMode(false);
         return root;
     }
@@ -319,8 +314,6 @@ internal sealed partial class PreviewWindow
     private void SetPanMode(bool value)
     {
         panMode = value;
-        panTool.Background = value ? ClassicBrush(255,255,255) : ClassicBrush(203,203,203);
-        selectTool.Background = value ? ClassicBrush(203,203,203) : ClassicBrush(255,255,255);
         UpdateResizeControls();
     }
 
@@ -351,16 +344,11 @@ internal sealed partial class PreviewWindow
             duplexToggle.IsEnabled = sides.IsEnabled && !IsAsymmetricPreset((LayoutMode)layoutMode.SelectedIndex);
             sides.Visibility = duplexToggle.IsChecked == true && layoutMode.SelectedIndex != (int)LayoutMode.Booklet
                 ? Visibility.Visible : Visibility.Collapsed;
-            undoTool.IsEnabled = undo.IsEnabled;
-            deleteTool.IsEnabled = remove.IsEnabled;
-            noteTool.IsEnabled = note.IsEnabled;
-            fillTool.IsEnabled = CanFillSelected;
             gridTool.IsEnabled = !busy;
-            duplicateTool.IsEnabled = !busy && pages.SelectedIndex >= 0;
             rotateTool.IsEnabled = !busy && previewReady && orientation.IsEnabled;
             saveTool.IsEnabled = previewReady && !busy;
             zoomIn.IsEnabled = zoomOut.IsEnabled = fitView.IsEnabled = previewReady && !busy;
-            panTool.IsEnabled = selectTool.IsEnabled = previewReady && !busy;
+            maintenanceTool.IsEnabled = queueTool.IsEnabled = printers.SelectedItem is string && !closing;
         }
         finally { syncingClassic = false; }
         UpdateClassicStatus();

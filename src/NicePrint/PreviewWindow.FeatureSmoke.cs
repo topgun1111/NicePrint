@@ -128,6 +128,13 @@ internal sealed partial class PreviewWindow
                 await RefreshPrintersAsync();
                 var available = PrinterSettings.InstalledPrinters.Cast<string>().ToArray();
                 Check(available.Any(PrintGeometry.IsNicePrintQueue) && !printers.Items.Cast<string>().Any(PrintGeometry.IsNicePrintQueue), "virtual printer registered and excluded from output");
+                const string sampleQueue = @"\\server\Brother DCP-T830DW";
+                var preferences = PrinterUiCommand(sampleQueue, PrinterUiAction.Preferences);
+                var queueCommand = PrinterUiCommand(sampleQueue, PrinterUiAction.Queue);
+                Check(preferences.ArgumentList.SequenceEqual(new[] { Path.Combine(Environment.SystemDirectory, "printui.dll") + ",PrintUIEntry", "/e", "/n", sampleQueue }) &&
+                    queueCommand.ArgumentList.SequenceEqual(new[] { Path.Combine(Environment.SystemDirectory, "printui.dll") + ",PrintUIEntry", "/o", "/n", sampleQueue }),
+                    "printer shortcuts target the exact selected queue, including spaces and UNC names");
+                Check(!preferences.UseShellExecute && !queueCommand.UseShellExecute, "printer shortcuts do not invoke a command shell");
                 string? queue = available.FirstOrDefault(PrintGeometry.IsMicrosoftPdfQueue);
                 if (queue is null)
                     Log("SKIP: real Microsoft Print to PDF driver not installed");
