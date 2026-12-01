@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using NicePrint.Core;
-using Windows.ApplicationModel;
+using Package = Windows.ApplicationModel.Package;
 using Microsoft.Windows.AppLifecycle;
 using Windows.Graphics.Printing.Workflow;
 using Windows.Storage;
@@ -50,7 +50,7 @@ public sealed partial class App : Application
                 return;
             }
 
-            var dispatcher = DispatcherQueue.GetForCurrentThread();
+            var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             primary.Activated += (_, _) => dispatcher.TryEnqueue(() =>
             {
                 if (window is null) return;
@@ -80,7 +80,7 @@ public sealed partial class App : Application
     private void StartJobReceiver(PrintWorkflowJobUISession session)
     {
         captureSession = session;
-        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         session.VirtualPrinterUIDataAvailable += Receive;
         session.Start();
 
