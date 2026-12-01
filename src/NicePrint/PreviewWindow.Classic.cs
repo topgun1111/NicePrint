@@ -25,7 +25,7 @@ internal sealed partial class PreviewWindow
     private readonly List<UIElement> tabPanels = [];
     private readonly Button zoomIn = new(), zoomOut = new(), fitView = new(),
         gridTool = new(), rotateTool = new(), saveTool = new(),
-        maintenanceTool = new(), queueTool = new();
+        maintenanceTool = new(), queueTool = new(), updateTool = new();
     private bool syncingClassic;
     private bool panMode;
 
@@ -104,6 +104,8 @@ internal sealed partial class PreviewWindow
         Menu("Edit selected page note", () => { if (note.IsEnabled) { ShowClassicTab(2); note.Focus(FocusState.Programmatic); } });
         Menu("Remove selected page", () => { if (remove.IsEnabled) _ = RunAsync(RemovePageAsync); });
         Menu("Repeat selected page", () => { if (!busy && pages.SelectedIndex >= 0) _ = RunAsync(DuplicateSelectedAsync); });
+        Menu("Check for updates…", () => { if (updateTool.IsEnabled) _ = RunAsync(CheckForUpdatesAsync); });
+        Menu("Forget saved update credential", () => { if (!busy) ForgetUpdateCredential(); });
         menu.Flyout = flyout;
         Tool(print, "\uE749", "Send to printer");
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
@@ -113,6 +115,8 @@ internal sealed partial class PreviewWindow
         Tool(queueTool, "\uE8FD", "Open selected printer queue");
         maintenanceTool.Click += (_, _) => OpenSelectedPrinterUi(PrinterUiAction.Preferences);
         queueTool.Click += (_, _) => OpenSelectedPrinterUi(PrinterUiAction.Queue);
+        Tool(updateTool, "\uE895", "Check for updates and view changelog");
+        updateTool.Click += async (_, _) => await RunAsync(CheckForUpdatesAsync);
         Tool(previous, "\uE72B", "Previous printed side");
         Tool(next, "\uE72A", "Next printed side");
         Tool(zoomIn, "\uE8A3", "Zoom in");
@@ -131,7 +135,7 @@ internal sealed partial class PreviewWindow
         }
         gridTool.Flyout = grids;
         foreach (var item in new UIElement[] { menu, Rule(), print, saveTool, open, Rule(), previous, next,
-            Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), rotateTool, maintenanceTool, queueTool })
+            Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), rotateTool, maintenanceTool, queueTool, Rule(), updateTool })
             toolbar.Children.Add(item);
         root.Children.Add(new Border { Background = ClassicBrush(203, 203, 203), Child = new ScrollViewer {
             Content = toolbar, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -349,6 +353,7 @@ internal sealed partial class PreviewWindow
             saveTool.IsEnabled = previewReady && !busy;
             zoomIn.IsEnabled = zoomOut.IsEnabled = fitView.IsEnabled = previewReady && !busy;
             maintenanceTool.IsEnabled = queueTool.IsEnabled = printers.SelectedItem is string && !closing;
+            updateTool.IsEnabled = !busy && !closing;
         }
         finally { syncingClassic = false; }
         UpdateClassicStatus();

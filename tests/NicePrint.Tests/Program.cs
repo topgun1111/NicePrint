@@ -8,6 +8,22 @@ Check(PrintGeometry.Fit(new SizeF(400, 100), printable) == new RectangleF(5, 35,
 Check(PrintGeometry.IsNicePrintQueue("niceprint"), "virtual queue exclusion");
 Check(PrintGeometry.IsNicePrintQueue("NicePrint (Copy 1)"), "duplicate queue exclusion");
 Check(!PrintGeometry.IsNicePrintQueue("Brother DCP-T830DW"), "physical queue allowed");
+string updateJson = """
+[
+ {"draft":false,"tag_name":"v0.1.9-preview-aaaaaaaa","body":"old","assets":[{"id":1,"name":"NicePrint-Setup-0.1.9-preview-aaaaaaaa-x64.exe","size":100},{"id":2,"name":"SHA256SUMS.txt","size":80}]},
+ {"draft":false,"tag_name":"v0.1.10-preview-bbbbbbbb","body":"new","assets":[{"id":3,"name":"NicePrint-Setup-0.1.10-preview-bbbbbbbb-x64.exe","size":100},{"id":4,"name":"SHA256SUMS.txt","size":80}]},
+ {"draft":true,"tag_name":"v0.1.99-preview-cccccccc","body":"draft","assets":[]},
+ {"draft":false,"tag_name":"v0.1.11-preview-dddddddd","body":"incomplete","assets":[]}
+]
+""";
+var newest = UpdateRelease.Latest(updateJson);
+Check(newest?.Version == new Version(0, 1, 10, 0) && newest.Notes == "new" && newest.Installer.Id == 3, "updater selects highest complete non-draft numeric version");
+string sha256 = new string('a', 64);
+Check(UpdateRelease.ExpectedSha256(sha256 + "  installer.exe\n", "installer.exe") == sha256, "updater matches exact installer checksum");
+bool invalidChecksum = false;
+try { UpdateRelease.ExpectedSha256(sha256 + "  other.exe", "installer.exe"); }
+catch (InvalidDataException) { invalidChecksum = true; }
+Check(invalidChecksum, "updater rejects unrelated checksum");
 Check(PrintGeometry.IsMicrosoftPdfQueue("Microsoft Print to PDF"), "Microsoft PDF destination");
 Check(PrintGeometry.IsMicrosoftPdfQueue("microsoft print to pdf (Copy 1)"), "duplicate Microsoft PDF destination");
 Check(!PrintGeometry.IsMicrosoftPdfQueue("Brother DCP-T830DW") &&
