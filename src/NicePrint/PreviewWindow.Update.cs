@@ -41,7 +41,7 @@ internal sealed partial class PreviewWindow
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(new TextBlock
         {
-            Text = "NicePrint releases are private. Create a fine-grained GitHub token limited to topgun1111/NicePrint, with Contents: read-only. No write permissions are needed. Enter it here, not in chat.",
+            Text = "Anonymous release access was denied. If this repository is private, use a fine-grained GitHub token limited to topgun1111/NicePrint with Contents: read-only. No write permissions are needed.",
             TextWrapping = TextWrapping.Wrap
         });
         var link = new HyperlinkButton { Content = "Create a restricted GitHub token",
@@ -78,11 +78,12 @@ internal sealed partial class PreviewWindow
         status.Text = "Saved update credential removed.";
     }
 
-    private static async Task<HttpResponseMessage> GetUpdateResponseAsync(HttpClient client, string token,
+    private static async Task<HttpResponseMessage> GetUpdateResponseAsync(HttpClient client, string? token,
         string suffix, string accept, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, UpdateRepository + suffix);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (!string.IsNullOrWhiteSpace(token))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.ParseAdd(accept);
         request.Headers.UserAgent.ParseAdd("NicePrint-Updater/1.0");
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
@@ -91,7 +92,11 @@ internal sealed partial class PreviewWindow
         if (!response.IsSuccessStatusCode)
         {
             var code = response.StatusCode;
+            bool rateLimited = code == HttpStatusCode.TooManyRequests ||
+                (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Contains("0"));
             response.Dispose();
+            if (rateLimited)
+                throw new InvalidOperationException("GitHub's update request limit was reached. Try again later.");
             if (code is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 throw new UnauthorizedAccessException("GitHub denied update access. Check the token's expiry and read-only access to NicePrint.");
             throw new InvalidOperationException($"GitHub update request failed (HTTP {(int)code}).");
@@ -99,19 +104,50 @@ internal sealed partial class PreviewWindow
         return response;
     }
 
+    private static async Task<HttpResponseMessage> GetUpdateAssetAsync(HttpClient client, string? token,
+        UpdateRelease release, UpdateAsset asset, CancellationToken cancellation)
+    {
+        if (token is not null)
+            return await GetUpdateResponseAsync(client, token, $"/releases/assets/{asset.Id}", "application/octet-stream", cancellation);
+
+        // For public releases use GitHub's direct download URL, not the asset metadata endpoint.
+        var url = "https://github.com/topgun1111/NicePrint/releases/download/" +
+            Uri.EscapeDataString(release.Tag) + "/" + Uri.EscapeDataString(asset.Name);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd("NicePrint-Updater/1.0");
+        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+        if (!response.IsSuccessStatusCode)
+        {
+            var code = response.StatusCode;
+            response.Dispose();
+            throw new InvalidOperationException($"GitHub release download failed (HTTP {(int)code}).");
+        }
+        return response;
+    }
+
     private async Task CheckForUpdatesAsync()
     {
-        string? token = await GetUpdateTokenAsync();
-        if (token is null) { status.Text = "Update check canceled."; return; }
+        string? token = null;
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-        using var checkTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         status.Text = "Checking GitHub releases…";
         UpdateRelease? release;
         try
         {
-            using var response = await GetUpdateResponseAsync(client, token, "/releases?per_page=100",
-                "application/vnd.github+json", checkTimeout.Token);
-            release = UpdateRelease.Latest(await response.Content.ReadAsStringAsync(checkTimeout.Token));
+            async Task<UpdateRelease?> ReadReleasesAsync(string? credential)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                using var response = await GetUpdateResponseAsync(client, credential, "/releases?per_page=100",
+                    "application/vnd.github+json", timeout.Token);
+                return UpdateRelease.Latest(await response.Content.ReadAsStringAsync(timeout.Token));
+            }
+
+            try { release = await ReadReleasesAsync(null); }
+            catch (UnauthorizedAccessException)
+            {
+                token = await GetUpdateTokenAsync();
+                if (token is null) { status.Text = "Update check canceled."; return; }
+                release = await ReadReleasesAsync(token);
+            }
         }
         catch (UnauthorizedAccessException error)
         {
@@ -166,8 +202,7 @@ internal sealed partial class PreviewWindow
         {
             Directory.CreateDirectory(directory);
             string checksum;
-            using (var sums = await GetUpdateResponseAsync(client, token, $"/releases/assets/{release.Checksums.Id}",
-                "application/octet-stream", cancel.Token))
+            using (var sums = await GetUpdateAssetAsync(client, token, release, release.Checksums, cancel.Token))
             {
                 using var input = await sums.Content.ReadAsStreamAsync(cancel.Token);
                 using var buffer = new MemoryStream();
@@ -181,8 +216,7 @@ internal sealed partial class PreviewWindow
                 checksum = UpdateRelease.ExpectedSha256(System.Text.Encoding.UTF8.GetString(buffer.ToArray()), release.Installer.Name);
             }
 
-            using (var response = await GetUpdateResponseAsync(client, token, $"/releases/assets/{release.Installer.Id}",
-                "application/octet-stream", cancel.Token))
+            using (var response = await GetUpdateAssetAsync(client, token, release, release.Installer, cancel.Token))
             using (var input = await response.Content.ReadAsStreamAsync(cancel.Token))
             {
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
