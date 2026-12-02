@@ -25,7 +25,7 @@ internal sealed partial class PreviewWindow
     private readonly List<UIElement> tabPanels = [];
     private readonly Button zoomIn = new(), zoomOut = new(), fitView = new(),
         gridTool = new(), rotateTool = new(), saveTool = new(),
-        maintenanceTool = new(), queueTool = new(), updateTool = new();
+        maintenanceTool = new(), queueTool = new(), updateTool = new(), recentPrintsTool = new();
     private bool syncingClassic;
     private bool panMode;
 
@@ -108,6 +108,8 @@ internal sealed partial class PreviewWindow
         Menu("Forget saved update credential", () => { if (!busy) ForgetUpdateCredential(); });
         menu.Flyout = flyout;
         Tool(print, "\uE749", "Send to printer");
+        Tool(recentPrintsTool, "\uE81C", "Recent prints");
+        recentPrintsTool.Click += async (_, _) => await RunAsync(ShowRecentPrintsAsync);
         Tool(open, "\uE838", "Add PDFs or images", ClassicBrush(219, 105, 22));
         Tool(saveTool, "\uE74E", "Save visible sheet as PNG", ClassicBrush(219, 105, 22));
         Tool(rotateTool, "\uE7AD", "Rotate paper orientation (portrait / landscape)");
@@ -134,7 +136,7 @@ internal sealed partial class PreviewWindow
             grids.Items.Add(item);
         }
         gridTool.Flyout = grids;
-        foreach (var item in new UIElement[] { menu, Rule(), print, saveTool, open, Rule(), previous, next,
+        foreach (var item in new UIElement[] { menu, Rule(), print, recentPrintsTool, saveTool, open, Rule(), previous, next,
             Rule(), zoomIn, zoomOut, gridTool, fitView, Rule(), rotateTool, maintenanceTool, queueTool, Rule(), updateTool })
             toolbar.Children.Add(item);
         root.Children.Add(new Border { Background = ClassicBrush(203, 203, 203), Child = new ScrollViewer {

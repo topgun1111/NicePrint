@@ -54,6 +54,37 @@ internal sealed partial class PreviewWindow
                 WriteFixturePdf(pdfPath);
                 await ImportFileAsync(await StorageFile.GetFileFromPathAsync(pdfPath));
                 Check(source.Count == 4, "PNG/JPEG/BMP/PDF append as four pages");
+
+                string snapshotRoot = Path.Combine(fixtures, "snapshots");
+                string? twoUpSnapshot = await Task.Run(() =>
+                {
+                    var options = new LayoutOptions(LayoutMode.TwoAcross, SheetOrientation.Landscape, false,
+                        0, 0, false, true, false, false, false);
+                    var layout = new SheetLayout(source.Count, options);
+                    var paper = PhysicalPrinter.Measure(null, PhysicalPrinter.A4, true);
+                    using var snapshots = new PrintSnapshots(snapshotRoot);
+                    snapshots.Capture(0, paper, graphics =>
+                        SheetRenderer.Draw(graphics, source, layout, options, 0, paper.Printable, true, 300));
+                    return snapshots.Publish("Two-up fixture");
+                });
+                Check(twoUpSnapshot is not null, "save two-up print snapshot");
+                using (var bitmap = new D.Bitmap(Directory.GetFiles(twoUpSnapshot!, "Side-*.png").Single()))
+                {
+                    bool ContainsBlue(int start, int end)
+                    {
+                        for (int x = start; x < end; x += 20)
+                            for (int y = 0; y < bitmap.Height; y += 20)
+                            {
+                                var pixel = bitmap.GetPixel(x, y);
+                                if (pixel.B > 80 && pixel.R < 50 && pixel.G < 50) return true;
+                            }
+                        return false;
+                    }
+                    Check(bitmap.Width == PhysicalPrinter.A4.Height * 3 && bitmap.Height == PhysicalPrinter.A4.Width * 3 &&
+                        bitmap.GetPixel(0, 0).ToArgb() == D.Color.White.ToArgb() &&
+                        ContainsBlue(0, bitmap.Width / 2) && ContainsBlue(bitmap.Width / 2, bitmap.Width),
+                        "landscape PNG includes white margins and both images side by side");
+                }
                 string bad = Path.Combine(fixtures, "broken.png");
                 File.WriteAllText(bad, "not an image");
                 bool rejected = false;
@@ -149,11 +180,14 @@ internal sealed partial class PreviewWindow
                     await RebuildPreviewAsync(0);
                     var folder = await StorageFolder.GetFolderFromPathAsync(fixtures);
                     var output = await folder.CreateFileAsync("output.pdf");
-                    await CreatePrintedPdfAsync(queue, 2, sheetLayout!, renderedOptions!, output);
+                    string snapshotRoot = Path.Combine(fixtures, "pdf-snapshots");
+                    var saved = await CreatePrintedPdfAsync(queue, 2, sheetLayout!, renderedOptions!, output, snapshotRoot);
+                    Check(saved is not null && Directory.GetFiles(saved, "Side-*.png").Length == sheetLayout!.SideCount,
+                        "real PDF output publishes one snapshot per printed side across two copies");
                     var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(output);
                     Check(pdf.PageCount == (uint)(sheetLayout!.SideCount * 2), "real PDF driver output, asymmetric sides and two copies");
                     var again = await folder.CreateFileAsync("again.pdf");
-                    await CreatePrintedPdfAsync(queue, 1, sheetLayout!, renderedOptions!, again);
+                    await CreatePrintedPdfAsync(queue, 1, sheetLayout!, renderedOptions!, again, snapshotRoot);
                     Check(source.Count == 6 && previewReady && !closing, "repeat PDF printing retains open workspace");
                 }
                 passed = true;

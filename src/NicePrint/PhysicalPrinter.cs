@@ -56,7 +56,7 @@ internal static class PhysicalPrinter
     }
 
     public static Task SubmitAsync(PageWorkspace<PreviewDocument> source, string queue, string title, short copies, Duplex duplex,
-        SheetLayout layout, LayoutOptions options, PaperChoice? paper, TrayChoice? tray = null, string? outputPdf = null)
+        SheetLayout layout, LayoutOptions options, PaperChoice? paper, TrayChoice? tray, PrintSnapshots snapshots, string? outputPdf = null)
     {
         bool pdf = PrintGeometry.IsMicrosoftPdfQueue(queue);
         if (pdf != (outputPdf is not null))
@@ -123,20 +123,29 @@ internal static class PhysicalPrinter
             {
                 int side = printed % layout.SideCount;
                 var graphics = args.Graphics ?? throw new InvalidOperationException("No printer graphics surface was provided.");
-                var area = Describe(args.PageSettings).Printable;
+                var paperArea = Describe(args.PageSettings);
+                var area = paperArea.Printable;
+                var arrangement = plans[side].GridFor(side, layout.OrientationSide(side));
+                var landscape = args.PageSettings.Landscape;
+                var dpi = Math.Min(300, Math.Max(graphics.DpiX, graphics.DpiY));
+                void DrawSide(Graphics surface) =>
+                    SheetRenderer.Draw(surface, source, layout, options, side, area, landscape, dpi,
+                        arrangement: arrangement);
                 var state = graphics.Save();
                 try
                 {
                     // The driver starts at the printable area's origin. The preview uses the paper's origin.
                     graphics.TranslateTransform(-area.X, -area.Y);
-                    SheetRenderer.Draw(graphics, source, layout, options, side, area,
-                        args.PageSettings.Landscape, Math.Min(300, Math.Max(graphics.DpiX, graphics.DpiY)),
-                        arrangement: plans[side].GridFor(side, layout.OrientationSide(side)));
+                    DrawSide(graphics);
                 }
                 finally { graphics.Restore(state); }
+                if (printed < layout.SideCount)
+                    snapshots.Capture(side, paperArea, DrawSide);
                 args.HasMorePages = ++printed < totalSides;
             };
             job.Print();
+            if (printed != totalSides)
+                throw new InvalidOperationException("Windows did not accept all sides of the print job.");
         });
     }
 

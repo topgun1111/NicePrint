@@ -699,9 +699,11 @@ internal sealed partial class PreviewWindow : Window
         }
 
         status.Text = $"Sending to {queue}…";
+        using var snapshots = new PrintSnapshots();
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
-            sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
-        status.Text = $"Sent to {queue}. Check its Windows queue for delivery status.";
+            sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice, snapshots);
+        status.Text = $"Sent to {queue}. Check its Windows queue for delivery status." +
+            SnapshotStatus(snapshots.Publish(jobTitle));
     }
 
     private async Task SavePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options)
@@ -720,8 +722,10 @@ internal sealed partial class PreviewWindow : Window
         await CreatePrintedPdfAsync(queue, count, layout, options, destination);
     }
 
-    private async Task CreatePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options, StorageFile destination)
+    private async Task<string?> CreatePrintedPdfAsync(string queue, short count, SheetLayout layout,
+        LayoutOptions options, StorageFile destination, string? snapshotRoot = null)
     {
+        using var snapshots = new PrintSnapshots(snapshotRoot);
         // Print to an unused local file first. The picker may create a placeholder
         // or select a cloud file; do not hand either path directly to the driver.
         string temporary = Path.Combine(inboxRoot, $"NicePrint-output-{Guid.NewGuid():N}.pdf");
@@ -729,7 +733,7 @@ internal sealed partial class PreviewWindow : Window
         {
             status.Text = "Creating PDF…";
             await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, count, Duplex.Simplex,
-                layout, options, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice, temporary);
+                layout, options, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice, snapshots, temporary);
 
             int expectedPages = checked(layout.SideCount * count);
             // The Windows spooler may finish writing after PrintDocument.Print returns.
@@ -762,7 +766,9 @@ internal sealed partial class PreviewWindow : Window
                 throw new InvalidOperationException("Microsoft Print to PDF did not produce a readable, complete PDF. Check its Windows printer queue and try again. Your documents remain available.");
 
             await completed.CopyAndReplaceAsync(destination);
-            status.Text = $"Saved {expectedPages} PDF page(s) to {destination.Name}.";
+            string? snapshot = snapshots.Publish(jobTitle);
+            status.Text = $"Saved {expectedPages} PDF page(s) to {destination.Name}." + SnapshotStatus(snapshot);
+            return snapshot;
         }
         finally
         {
@@ -770,6 +776,9 @@ internal sealed partial class PreviewWindow : Window
             catch (Exception error) { System.Diagnostics.Trace.TraceWarning("PDF output cleanup: {0}", error.Message); }
         }
     }
+
+    private static string SnapshotStatus(string? path) => path is null
+        ? " Could not save snapshots." : " Snapshots saved in Recent prints.";
 
     private async Task RunAsync(Func<Task> operation)
     {
@@ -795,7 +804,7 @@ internal sealed partial class PreviewWindow : Window
 
     private void UpdateControls()
     {
-        open.IsEnabled = !busy;
+        open.IsEnabled = recentPrintsTool.IsEnabled = !busy;
         refresh.IsEnabled = !busy;
         printers.IsEnabled = !busy;
         copies.IsEnabled = !busy;
