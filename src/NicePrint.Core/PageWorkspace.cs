@@ -27,6 +27,14 @@ public sealed class PageWorkspace<T>
         pages.Insert(to, item);
     }
 
+    public void Swap(int first, int second) => (pages[first], pages[second]) = (pages[second], pages[first]);
+
+    public void Replace(IEnumerable<WorkspacePage<T>> replacement)
+    {
+        pages.Clear();
+        pages.AddRange(replacement);
+    }
+
     public WorkspacePage<T> Remove(int index)
     {
         var item = pages[index];

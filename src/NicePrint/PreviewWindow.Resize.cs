@@ -145,7 +145,7 @@ internal sealed partial class PreviewWindow
     private void OnPreviewRightTapped(object sender, RightTappedRoutedEventArgs args)
     {
         if (busy || !previewReady || resizeDrag is not null || resizePreview is not { } current ||
-            renderedOptions is not { IsBypass: false } || paperSurface is null)
+            renderedOptions is not { IsBypass: false } options || paperSurface is null)
             return;
         var position = args.GetPosition(resizeOverlay);
         foreach (var slot in current.Slots)
@@ -157,22 +157,64 @@ internal sealed partial class PreviewWindow
             UpdateControls();
 
             var menu = new MenuFlyout();
-            foreach (var (label, glyph, direction) in new[] {
-                ("Rotate left 90°", "\uE7A7", -1), ("Rotate right 90°", "\uE7AD", 1) })
+            void AddAction(string label, Func<Task> action, string? glyph = null, bool enabled = true)
             {
-                var item = new MenuFlyoutItem { Text = label, Icon = new FontIcon {
-                    FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph } };
+                var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
+                if (glyph is not null)
+                    item.Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph };
                 item.Click += async (_, _) =>
                 {
-                    if (!busy && previewReady && ReferenceEquals(resizePreview, current))
-                        await RunAsync(() => RotatePageAsync(index, direction));
+                    if (!busy && !closing && previewReady && ReferenceEquals(resizePreview, current))
+                        await RunAsync(action);
                 };
                 menu.Items.Add(item);
+            }
+
+            foreach (var (label, glyph, direction) in new[] {
+                ("Rotate left 90°", "\uE7A7", -1), ("Rotate right 90°", "\uE7AD", 1) })
+                AddAction(label, () => RotatePageAsync(index, direction), glyph);
+
+            int capacity = options.HasAsymmetricSides && page % 2 != 0
+                ? options.BackCapacity : options.PagesPerSide;
+            if (capacity > 1)
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                foreach (var (label, x, y) in new[] {
+                    ("Move left", -1, 0), ("Move right", 1, 0), ("Move up", 0, -1), ("Move down", 0, 1) })
+                {
+                    int neighbor = AdjacentPage(current, slot, x, y);
+                    AddAction(label, () => SwapPreviewPagesAsync(index, neighbor), enabled: neighbor >= 0);
+                }
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddAction("Remove from job", () => RemovePageAsync(index));
             }
             args.Handled = true;
             menu.ShowAt(paperSurface, args.GetPosition(paperSurface));
             break;
         }
+    }
+
+    private static int AdjacentPage(SheetPreview sheet, PreviewSlot slot, int x, int y)
+    {
+        // Slot geometry includes gutters and reserved note space. Use the row and
+        // column of the slot, since the fitted images can differ in size.
+        var bounds = slot.Bounds;
+        return sheet.Slots
+            .Where(candidate => candidate.PageIndex != slot.PageIndex)
+            .Select(candidate => (candidate.PageIndex, Dx: candidate.Bounds.Left - bounds.Left,
+                Dy: candidate.Bounds.Top - bounds.Top))
+            .Where(candidate => x == 0
+                ? Math.Abs(candidate.Dx) < .01f && candidate.Dy * y > .01f
+                : Math.Abs(candidate.Dy) < .01f && candidate.Dx * x > .01f)
+            .OrderBy(candidate => Math.Abs(candidate.Dx) + Math.Abs(candidate.Dy))
+            .Select(candidate => candidate.PageIndex).FirstOrDefault(-1);
+    }
+
+    private async Task SwapPreviewPagesAsync(int first, int second)
+    {
+        source.Swap(first, second);
+        removedPage = null;
+        await UpdateWorkspaceAsync(second);
     }
 
     private void OnResizePressed(object sender, PointerRoutedEventArgs args)

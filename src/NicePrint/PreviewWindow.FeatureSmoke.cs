@@ -79,6 +79,23 @@ internal sealed partial class PreviewWindow
                     Check(true, "render every side: " + mode);
                 }
 
+                layoutMode.SelectedIndex = (int)LayoutMode.TwoAcross;
+                sides.SelectedIndex = 0;
+                await UpdateWorkspaceAsync(0);
+                var across = resizePreview!;
+                Check(AdjacentPage(across, across.Slots[0], 1, 0) == 1 &&
+                    AdjacentPage(across, across.Slots[1], -1, 0) == 0 &&
+                    AdjacentPage(across, across.Slots[0], 0, 1) == -1, "2-up horizontal moves follow slots");
+                var first = source[0];
+                await SwapPreviewPagesAsync(0, 1);
+                Check(ReferenceEquals(source[1], first) && pages.SelectedIndex == 1, "preview swap moves page and selection");
+                await SwapPreviewPagesAsync(1, 0);
+                layoutMode.SelectedIndex = (int)LayoutMode.TwoStacked;
+                await RebuildPreviewAsync(0);
+                var stacked = resizePreview!;
+                Check(AdjacentPage(stacked, stacked.Slots[0], 0, 1) == 1 &&
+                    AdjacentPage(stacked, stacked.Slots[1], 0, -1) == 0 &&
+                    AdjacentPage(stacked, stacked.Slots[0], 1, 0) == -1, "2-up vertical moves follow slots");
                 layoutMode.SelectedIndex = (int)LayoutMode.Two;
                 sides.SelectedIndex = 0;
                 await UpdateWorkspaceAsync(0);
@@ -135,6 +152,31 @@ internal sealed partial class PreviewWindow
                     queueCommand.ArgumentList.SequenceEqual(new[] { Path.Combine(Environment.SystemDirectory, "printui.dll") + ",PrintUIEntry", "/o", "/n", sampleQueue }),
                     "printer shortcuts target the exact selected queue, including spaces and UNC names");
                 Check(!preferences.UseShellExecute && !queueCommand.UseShellExecute, "printer shortcuts do not invoke a command shell");
+                layoutMode.SelectedIndex = (int)LayoutMode.Custom;
+                sides.SelectedIndex = 2;
+                frontColumns.SelectedIndex = 1;
+                frontRows.SelectedIndex = 1;
+                backColumns.SelectedIndex = 1;
+                backRows.SelectedIndex = 0;
+                source.SetPlacement(0, new D.RectangleF(.1f, .2f, .6f, .7f));
+                await RebuildPreviewAsync(0);
+                var settings = GetSnapshotSettings(renderedOptions!, printers.SelectedItem as string ?? sampleQueue, 3);
+                var expected = Enumerable.Range(0, source.Count).Select(i => source[i]).ToArray();
+                string snapshot = await Task.Run(() => PrintSnapshot.Save(fixtures, source, settings));
+                var (savedSettings, savedPages) = await PrintSnapshot.LoadAsync(
+                    await StorageFile.GetFileFromPathAsync(snapshot), workspaceFolder);
+                Check(savedSettings == settings && savedPages.Length == expected.Length &&
+                    savedPages.Zip(expected).All(pair => (pair.First with { Source = pair.Second.Source }) == pair.Second),
+                    "snapshot preserves custom grids, duplex, copies, order, notes, rotation, and manual sizing");
+                Check(savedPages[0].Source.LocalPath != expected[0].Source.LocalPath &&
+                    ReferenceEquals(savedPages[0].Source, savedPages[2].Source), "snapshot embeds and deduplicates original sources");
+                await RestoreSnapshotAsync(savedSettings, savedPages);
+                Check(previewReady && source.Count == 6 && copies.Value == 3 &&
+                    renderedOptions == savedSettings.Layout, "reopened snapshot renders as an editable job");
+                await RemovePageAsync(0);
+                Check(source.Count == 5, "snapshot pages can be removed");
+                await RestorePageAsync();
+
                 string? queue = available.FirstOrDefault(PrintGeometry.IsMicrosoftPdfQueue);
                 if (queue is null)
                     Log("SKIP: real Microsoft Print to PDF driver not installed");

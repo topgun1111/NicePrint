@@ -7,7 +7,7 @@ namespace NicePrint;
 
 internal readonly record struct PaperArea(SizeF Size, RectangleF Printable);
 
-internal readonly record struct PreviewSlot(int PageIndex, RectangleF Content, RectangleF Target);
+internal readonly record struct PreviewSlot(int PageIndex, RectangleF Bounds, RectangleF Content, RectangleF Target);
 internal sealed record SheetPreview(byte[] Pixels, SizeF CoordinateSize, PreviewSlot[] Slots);
 
 internal static class SheetRenderer
@@ -83,7 +83,7 @@ internal static class SheetRenderer
             var target = !options.IsBypass && page.Placement is { } placement
                 ? PagePlacement.Resolve(placement, content)
                 : PrintGeometry.Fit(size, content, options.IsBypass || options.Enlarge);
-            previewSlots?.Add(new PreviewSlot(slot.PageIndex, content, target));
+            previewSlots?.Add(new PreviewSlot(slot.PageIndex, slot.Bounds, content, target));
             int pixels = (int)Math.Clamp(Math.Ceiling(Math.Max(target.Width, target.Height) * dpi / 100), 1, 6000);
             using var rendered = page.Source.RenderAsync(page.SourceIndex, pixels).GetAwaiter().GetResult();
             using var input = rendered.AsStreamForRead();
