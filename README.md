@@ -50,7 +50,11 @@ The MSIX and matching certificate are also included for manual deployment. That 
 
 Use **Add files** to combine PDFs and images in a print workspace, including one opened by the Windows virtual printer. The page list shows source names and thumbnails. Select a page to jump to its printed side. Use **Move up**, **Move down**, and **Remove** to edit the combined order. **Undo removal** restores the most recently removed page until you add or move pages. **Apply note** adds a brief printed footer to that page, and applying an empty note clears it. Bypass leaves out notes and other layout effects. Changes are local to the current workspace.
 
-Future work includes cropping, blank-page detection, reopening saved workspaces, and content-level graphics controls.
+On a multi-page preview side, right-click an image or PDF page to move it left, right, up or down. The command swaps it with the nearest occupied slot in that direction on the same side. **Remove from job** removes that page from the print layout and leaves the source file on disk. Use **Undo page removal** to bring it back.
+
+Each job sent to an output printer or saved through Microsoft Print to PDF creates an editable `.niceprint` snapshot in **Documents → NicePrint**. It includes the source PDFs and images, the page order and edits, and the layout and print settings. Use **Menu → Open print snapshot** to reopen it, or **Open print snapshots folder** to find the files. Reopening a snapshot lets you edit and print it again. If its original printer or paper settings are unavailable, check the preview and choose the output settings for the current PC.
+
+Future work includes cropping, blank-page detection and content-level graphics controls.
 
 Microsoft's [Print Support App sample](https://github.com/microsoft/print-oem-samples) informed the MSIX and Windows print capability definitions. The adapted capabilities file is covered by the included [Microsoft MIT notice](THIRD_PARTY_NOTICES.txt).
 

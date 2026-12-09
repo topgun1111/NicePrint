@@ -10,6 +10,7 @@ internal sealed class PreviewDocument
     private readonly PdfDocument? pdf;
     private readonly StorageFile file;
     private SizeF? imageSize;
+    public string LocalPath => file.Path;
     public int Count => pdf is null ? 1 : checked((int)pdf.PageCount);
 
     private PreviewDocument(StorageFile file, PdfDocument? pdf)

@@ -94,6 +94,8 @@ internal sealed partial class PreviewWindow
             flyout.Items.Add(entry);
         }
         Menu("Add files…", () => { if (open.IsEnabled) _ = RunAsync(OpenFileAsync); });
+        Menu("Open print snapshot…", () => { if (!busy) _ = RunAsync(OpenPrintSnapshotAsync); });
+        Menu("Open print snapshots folder", () => { if (!busy) _ = RunAsync(OpenPrintSnapshotFolderAsync); });
         Menu("Refresh printers", () => { if (refresh.IsEnabled) _ = RunAsync(RefreshPrintersAsync); });
         Menu("Fill selected page", () => { if (CanFillSelected) _ = RunAsync(() => ApplyPlacementAsync(false, false)); });
         Menu("Fill this side", () => { if (CanFillSide) _ = RunAsync(() => ApplyPlacementAsync(true, false)); });

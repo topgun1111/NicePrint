@@ -303,9 +303,10 @@ internal sealed partial class PreviewWindow : Window
         await UpdateWorkspaceAsync(to);
     }
 
-    private async Task RemovePageAsync()
+    private Task RemovePageAsync() => RemovePageAsync(pages.SelectedIndex);
+
+    private async Task RemovePageAsync(int index)
     {
-        int index = pages.SelectedIndex;
         if (index < 0)
             return;
         removedPage = (index, source.Remove(index));
@@ -702,6 +703,7 @@ internal sealed partial class PreviewWindow : Window
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
             sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
         status.Text = $"Sent to {queue}. Check its Windows queue for delivery status.";
+        await ArchivePrintedJobAsync(renderedOptions, queue, (short)value);
     }
 
     private async Task SavePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options)
@@ -718,6 +720,7 @@ internal sealed partial class PreviewWindow : Window
         }
 
         await CreatePrintedPdfAsync(queue, count, layout, options, destination);
+        await ArchivePrintedJobAsync(options, queue, count);
     }
 
     private async Task CreatePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options, StorageFile destination)
