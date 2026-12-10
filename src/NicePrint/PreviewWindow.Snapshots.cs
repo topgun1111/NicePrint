@@ -88,8 +88,23 @@ internal sealed partial class PreviewWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         }
 
-        var (settings, restored) = await PrintSnapshot.LoadAsync(file, workspaceFolder);
+        var (settings, restored, hasThumbnail) = await PrintSnapshot.LoadAsync(file, workspaceFolder);
         bool fallback = await RestoreSnapshotAsync(settings, restored);
+        if (!hasThumbnail && !string.IsNullOrEmpty(file.Path))
+        {
+            status.Text = "Creating an Explorer thumbnail for this snapshot…";
+            var current = GetSnapshotSettings(settings.Layout, printers.SelectedItem as string, settings.Copies);
+            try
+            {
+                await Task.Run(() => PrintSnapshot.AddThumbnail(file.Path,
+                    () => SheetRenderer.SnapshotThumbnail(source, new SheetLayout(source.Count, settings.Layout),
+                        settings.Layout, current.Printer, current.Paper, current.Tray)));
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not add snapshot thumbnail: {0}", error);
+            }
+        }
         status.Text = fallback
             ? "Editable snapshot opened. Some saved printer settings are unavailable. Review the preview before printing."
             : "Editable snapshot opened. You can change the layout and pages before printing again.";

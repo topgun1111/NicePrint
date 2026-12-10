@@ -199,7 +199,7 @@ namespace
     };
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
+STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
 {
     if (!result)
         return E_POINTER;
@@ -211,7 +211,7 @@ extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID clsid
     return factory ? factory.CopyTo(iid, result) : E_OUTOFMEMORY;
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow()
+STDAPI DllCanUnloadNow()
 {
     return Module<InProc>::GetModule().GetObjectCount() == 0 ? S_OK : S_FALSE;
 }

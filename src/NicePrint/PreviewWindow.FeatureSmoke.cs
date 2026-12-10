@@ -172,10 +172,20 @@ internal sealed partial class PreviewWindow
                     using var previewImage = D.Image.FromStream(thumbnailStream);
                     Check(Math.Max(previewImage.Width, previewImage.Height) == 512, "snapshot thumbnail is bounded to 512 pixels");
                 }
-                string shellFixture = Path.Combine(local, "NicePrint-shell-test.niceprint");
-                File.Copy(snapshot, shellFixture, overwrite: true);
-                var (savedSettings, savedPages) = await PrintSnapshot.LoadAsync(
+                var (savedSettings, savedPages, hasThumbnail) = await PrintSnapshot.LoadAsync(
                     await StorageFile.GetFileFromPathAsync(snapshot), workspaceFolder);
+                string olderSnapshot = await Task.Run(() => PrintSnapshot.Save(fixtures, source, settings, null));
+                var oldFile = await StorageFile.GetFileFromPathAsync(olderSnapshot);
+                var (_, olderPages, oldHasThumbnail) = await PrintSnapshot.LoadAsync(oldFile, workspaceFolder);
+                Check(hasThumbnail && !oldHasThumbnail && olderPages.Length == expected.Length,
+                    "older snapshots still load without a thumbnail");
+                await Task.Run(() => PrintSnapshot.AddThumbnail(olderSnapshot,
+                    () => SheetRenderer.SnapshotThumbnail(source, sheetLayout!, settings.Layout, null, settings.Paper, null)));
+                var updated = await PrintSnapshot.LoadAsync(await StorageFile.GetFileFromPathAsync(olderSnapshot), workspaceFolder);
+                Check(updated.HasThumbnail && updated.Settings == settings && updated.Pages.Length == expected.Length,
+                    "an older snapshot can gain a thumbnail while preserving the job");
+                string shellFixture = Path.Combine(local, "NicePrint-shell-test.niceprint");
+                File.Copy(olderSnapshot, shellFixture, overwrite: true);
                 Check(savedSettings == settings && savedPages.Length == expected.Length &&
                     savedPages.Zip(expected).All(pair => (pair.First with { Source = pair.Second.Source }) == pair.Second),
                     "snapshot preserves custom grids, duplex, copies, order, notes, rotation, and manual sizing");

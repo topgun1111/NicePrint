@@ -69,12 +69,8 @@ internal static class PrintSnapshot
             using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                // Explorer can read this small stored entry without scanning or decompressing the job.
                 if (thumbnail is not null)
-                {
-                    using var preview = archive.CreateEntry(ThumbnailName, CompressionLevel.NoCompression).Open();
-                    preview.Write(thumbnail);
-                }
+                    WriteThumbnail(archive, thumbnail);
                 using (var entry = archive.CreateEntry(ManifestName).Open())
                     JsonSerializer.Serialize(entry, manifest);
                 for (int i = 0; i < files.Count; i++)
@@ -91,7 +87,53 @@ internal static class PrintSnapshot
         }
     }
 
-    public static async Task<(SnapshotSettings Settings, WorkspacePage<PreviewDocument>[] Pages)> LoadAsync(
+    public static void AddThumbnail(string path, Func<byte[]> render)
+    {
+        string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var original = new ZipArchive(input, ZipArchiveMode.Read);
+            if (original.GetEntry(ThumbnailName) is not null)
+                return;
+            // Older releases only compressed the job manifest. Avoid expanding unexpected entries.
+            if (original.Entries.Any(entry => entry.FullName != ManifestName && entry.CompressedLength != entry.Length))
+                return;
+
+            byte[] thumbnail = render();
+            using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write))
+            using (var updated = new ZipArchive(output, ZipArchiveMode.Create))
+            {
+                WriteThumbnail(updated, thumbnail);
+                foreach (var entry in original.Entries)
+                {
+                    var compression = entry.CompressedLength < entry.Length
+                        ? CompressionLevel.Optimal : CompressionLevel.NoCompression;
+                    var copy = updated.CreateEntry(entry.FullName, compression);
+                    copy.LastWriteTime = entry.LastWriteTime;
+                    copy.ExternalAttributes = entry.ExternalAttributes;
+                    using var source = entry.Open();
+                    using var destination = copy.Open();
+                    source.CopyTo(destination);
+                }
+            }
+            File.Replace(pending, path, destinationBackupFileName: null);
+        }
+        finally
+        {
+            try { File.Delete(pending); }
+            catch (Exception cleanup) { System.Diagnostics.Trace.TraceWarning("Snapshot cleanup: {0}", cleanup.Message); }
+        }
+    }
+
+    private static void WriteThumbnail(ZipArchive archive, byte[] thumbnail)
+    {
+        // Explorer reads the first stored entry without scanning or decompressing the job.
+        using var preview = archive.CreateEntry(ThumbnailName, CompressionLevel.NoCompression).Open();
+        preview.Write(thumbnail);
+    }
+
+    public static async Task<(SnapshotSettings Settings, WorkspacePage<PreviewDocument>[] Pages, bool HasThumbnail)> LoadAsync(
         StorageFile file, string workspaceFolder)
     {
         using var input = await file.OpenStreamForReadAsync();
@@ -137,7 +179,7 @@ internal static class PrintSnapshot
                 return new WorkspacePage<PreviewDocument>(documents[page.Asset], page.JobName,
                     page.SourceIndex, page.Note, placement, page.QuarterTurns);
             }).ToArray();
-            return (manifest.Settings, pages);
+            return (manifest.Settings, pages, archive.GetEntry(ThumbnailName) is not null);
         }
         catch
         {
