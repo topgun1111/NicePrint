@@ -34,6 +34,13 @@
             <desktop2:ThumbnailHandler Clsid="10c441ef-be4d-4ed6-9d38-c5e4d7516f7a" />
           </uap:FileTypeAssociation>
         </uap:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="NicePrint snapshot thumbnails">
+              <com:Class Id="10c441ef-be4d-4ed6-9d38-c5e4d7516f7a" Path="NicePrint.Thumbnail.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
         <printsupport:Extension Category="windows.printSupportJobUI" EntryPoint="NicePrint.App" />
         <printsupport2:Extension Category="windows.printSupportVirtualPrinterWorkflow"
                                  EntryPoint="NicePrint.Capture.VirtualPrinterTask">
@@ -50,13 +57,6 @@
   </Applications>
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
   <Extensions>
-    <com:Extension Category="windows.comServer">
-      <com:ComServer>
-        <com:SurrogateServer DisplayName="NicePrint snapshot thumbnails">
-          <com:Class Id="10c441ef-be4d-4ed6-9d38-c5e4d7516f7a" Path="NicePrint.Thumbnail.dll" ThreadingModel="STA" />
-        </com:SurrogateServer>
-      </com:ComServer>
-    </com:Extension>
     <Extension Category="windows.activatableClass.inProcessServer">
       <InProcessServer>
         <Path>WinRT.Host.dll</Path>

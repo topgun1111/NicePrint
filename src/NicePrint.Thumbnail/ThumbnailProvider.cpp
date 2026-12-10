@@ -98,6 +98,9 @@ namespace
         UINT stride = (width * 3 + 3) & ~3u;
         if (stride * height > size - offset)
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        header.biSizeImage = stride * height;
+        header.biClrUsed = 0;
+        header.biClrImportant = 0;
 
         UINT longSide = std::max(width, height);
         edge = std::min(edge, longSide);
