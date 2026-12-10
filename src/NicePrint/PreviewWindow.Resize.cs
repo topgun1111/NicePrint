@@ -88,7 +88,7 @@ internal sealed partial class PreviewWindow
         else if (SelectedResizeSlot() is { } selected)
             source.SetPlacement(selected.PageIndex, reset ? null : PagePlacement.Full);
         else return;
-        await ShowPageAsync(page);
+        await RedrawEditedSideAsync(page);
     }
 
     // Map the exact raster-paper coordinate space through Image.Stretch=Uniform,
@@ -293,7 +293,7 @@ internal sealed partial class PreviewWindow
         await RunAsync(async () =>
         {
             source.SetPlacement(drag.Slot.PageIndex, drag.Current);
-            await ShowPageAsync(page);
+            await RedrawEditedSideAsync(page);
         });
     }
 

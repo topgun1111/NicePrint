@@ -73,12 +73,35 @@ internal sealed partial class PreviewWindow
                     for (int side = 0; side < layout.SideCount; side++)
                     {
                         await ShowPageAsync(side);
-                        if (!previewReady || resizePreview is not { Pixels.Length: > 0 })
+                        if (!previewReady || resizePreview is not { BitmapBytes.Length: > 0 })
                             throw new InvalidOperationException("Render failed: " + mode + " side " + side);
                     }
                     Check(true, "render every side: " + mode);
                 }
 
+                layoutMode.SelectedIndex = (int)LayoutMode.One;
+                orientation.SelectedIndex = (int)SheetOrientation.Portrait;
+                sides.SelectedIndex = 0;
+                await RebuildPreviewAsync(0);
+                var cachedFirstSide = resizePreview!;
+                var cachedFirstBitmap = preview.Source;
+                int measuredAreas = previewPaperAreas.Count;
+                await ShowPageAsync(1);
+                await ShowPageAsync(0);
+                Check(ReferenceEquals(resizePreview, cachedFirstSide) && ReferenceEquals(preview.Source, cachedFirstBitmap) &&
+                    recentPreviews.Count == 2, "revisited sides reuse the rendered preview and decoded bitmap");
+                Check(measuredAreas > 0 && previewPaperAreas.Count == measuredAreas, "new sides reuse the printer measurements for the same layout");
+                note.Text = "Preview cache test";
+                await ApplyNoteAsync();
+                Check(!ReferenceEquals(resizePreview, cachedFirstSide), "page edits invalidate the cached side");
+                note.Text = "";
+                await ApplyNoteAsync();
+                var png = resizePreview!.EncodePng();
+                using (var pngStream = new MemoryStream(png))
+                using (var image = D.Image.FromStream(pngStream))
+                    Check(image.RawFormat.Equals(Imaging.ImageFormat.Png), "optimized previews still export valid PNG files");
+
+                orientation.SelectedIndex = (int)SheetOrientation.Auto;
                 layoutMode.SelectedIndex = (int)LayoutMode.TwoAcross;
                 sides.SelectedIndex = 0;
                 await UpdateWorkspaceAsync(0);

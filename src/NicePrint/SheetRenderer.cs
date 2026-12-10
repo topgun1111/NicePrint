@@ -8,7 +8,17 @@ namespace NicePrint;
 internal readonly record struct PaperArea(SizeF Size, RectangleF Printable);
 
 internal readonly record struct PreviewSlot(int PageIndex, RectangleF Bounds, RectangleF Content, RectangleF Target);
-internal sealed record SheetPreview(byte[] Pixels, SizeF CoordinateSize, PreviewSlot[] Slots);
+internal sealed record SheetPreview(byte[] BitmapBytes, SizeF CoordinateSize, PreviewSlot[] Slots)
+{
+    public byte[] EncodePng()
+    {
+        using var input = new MemoryStream(BitmapBytes, writable: false);
+        using var image = Image.FromStream(input);
+        using var output = new MemoryStream();
+        image.Save(output, ImageFormat.Png);
+        return output.ToArray();
+    }
+}
 
 internal static class SheetRenderer
 {
@@ -31,21 +41,14 @@ internal static class SheetRenderer
     }
 
     public static SheetPreview Preview(PageWorkspace<PreviewDocument> source, SheetLayout layout, LayoutOptions options, int side,
-        string? queue, PaperChoice? choice, TrayChoice? tray = null)
+        Func<bool, PaperArea> measure)
     {
-        var areas = new Dictionary<bool, PaperArea>();
-        PaperArea Measure(bool landscape)
-        {
-            if (!areas.TryGetValue(landscape, out var area))
-                areas[landscape] = area = PhysicalPrinter.Measure(queue, choice, landscape, tray);
-            return area;
-        }
-        var plan = Plan(source, layout, side, landscape => Measure(landscape).Printable);
+        var plan = Plan(source, layout, side, landscape => measure(landscape).Printable);
         bool landscape = plan.Landscape;
-        var paper = Measure(landscape);
+        var paper = measure(landscape);
         float scale = 1300 / Math.Max(paper.Size.Width, paper.Size.Height);
         using var bitmap = new Bitmap((int)Math.Ceiling(paper.Size.Width * scale),
-            (int)Math.Ceiling(paper.Size.Height * scale));
+            (int)Math.Ceiling(paper.Size.Height * scale), PixelFormat.Format24bppRgb);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.Clear(Color.White);
         graphics.ScaleTransform(scale, scale);
@@ -53,7 +56,7 @@ internal static class SheetRenderer
         Draw(graphics, source, layout, options, side, paper.Printable, landscape, scale * 100, slots,
             plan.GridFor(side, layout.OrientationSide(side)));
         using var output = new MemoryStream();
-        bitmap.Save(output, ImageFormat.Png);
+        bitmap.Save(output, ImageFormat.Bmp);
         return new SheetPreview(output.ToArray(), new SizeF(bitmap.Width / scale, bitmap.Height / scale), slots.ToArray());
     }
 

@@ -68,6 +68,9 @@ internal sealed partial class PreviewWindow : Window
     private bool closing;
     private int page;
     private readonly SideWheelNavigator wheel = new();
+    private const int RecentPreviewLimit = 4;
+    private readonly List<(int Side, SheetPreview Sheet, BitmapImage Image)> recentPreviews = [];
+    private readonly Dictionary<bool, PaperArea> previewPaperAreas = [];
     private bool wheelNavigating;
     private int wheelTarget;
 
@@ -334,7 +337,7 @@ internal sealed partial class PreviewWindow : Window
             return;
         source.SetNote(index, note.Text.Trim());
         if (sheetLayout is { } layout)
-            await ShowPageAsync(layout.SideForPage(index));
+            await RedrawEditedSideAsync(layout.SideForPage(index));
     }
 
     private void SyncNote() =>
@@ -540,6 +543,8 @@ internal sealed partial class PreviewWindow : Window
 
     private async Task RebuildPreviewAsync(int selectedPage = -1)
     {
+        recentPreviews.Clear();
+        previewPaperAreas.Clear();
         InvalidatePreview();
         if (source.Count == 0)
         {
@@ -574,7 +579,39 @@ internal sealed partial class PreviewWindow : Window
             index < 0 || index >= layout.SideCount)
             return;
 
-        InvalidatePreview();
+        SheetPreview rendered;
+        BitmapImage bitmap;
+        int cachedIndex = recentPreviews.FindIndex(entry => entry.Side == index);
+        if (cachedIndex >= 0)
+        {
+            (_, rendered, bitmap) = recentPreviews[cachedIndex];
+            recentPreviews.RemoveAt(cachedIndex);
+        }
+        else
+        {
+            string? queue = printers.SelectedItem as string;
+            var choice = paper.SelectedItem as PaperChoice;
+            var selectedTray = tray.SelectedItem as TrayChoice;
+            PaperArea Measure(bool landscape)
+            {
+                if (!previewPaperAreas.TryGetValue(landscape, out var area))
+                    previewPaperAreas[landscape] = area = PhysicalPrinter.Measure(queue, choice, landscape, selectedTray);
+                return area;
+            }
+
+            rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, Measure));
+            if (wheelNavigating && index != wheelTarget)
+                return;
+
+            bitmap = await CreateBitmapAsync(rendered.BitmapBytes);
+        }
+
+        recentPreviews.Add((index, rendered, bitmap));
+        if (recentPreviews.Count > RecentPreviewLimit)
+            recentPreviews.RemoveAt(0);
+        if (wheelNavigating && index != wheelTarget)
+            return;
+
         page = index;
         int[] sidePages = layout.PageIndexes(index);
         if (!sidePages.Contains(pages.SelectedIndex) || pages.SelectedIndex < 0)
@@ -584,18 +621,22 @@ internal sealed partial class PreviewWindow : Window
                 pages.ScrollIntoView(item);
             SyncNote();
         }
-        string? queue = printers.SelectedItem as string;
-        var choice = paper.SelectedItem as PaperChoice;
-        var selectedTray = tray.SelectedItem as TrayChoice;
-        var rendered = await Task.Run(() => SheetRenderer.Preview(source, layout, options, index, queue, choice, selectedTray));
-        preview.Source = await CreateBitmapAsync(rendered.Pixels);
+
         resizePreview = rendered;
+        preview.Source = bitmap;
         FitPreviewSurface();
         counter.Text = options.Duplex
             ? $"Side {page + 1} of {layout.SideCount} · {(page % 2 == 0 ? "Front" : "Back")}"
             : $"Side {page + 1} of {layout.SideCount}";
         layoutSummary.Text = $"{source.Count} pages · {layout.SideCount} sides · {layout.SheetCount} sheets per copy";
         previewReady = true;
+    }
+
+    private Task RedrawEditedSideAsync(int index)
+    {
+        recentPreviews.RemoveAll(entry => entry.Side == index);
+        InvalidatePreview();
+        return ShowPageAsync(index);
     }
 
     private async void OnPreviewWheel(object sender, PointerRoutedEventArgs args)

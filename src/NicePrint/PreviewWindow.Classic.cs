@@ -396,7 +396,8 @@ internal sealed partial class PreviewWindow
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
-        await FileIO.WriteBytesAsync(file, sheet.Pixels);
+        byte[] png = await Task.Run(sheet.EncodePng);
+        await FileIO.WriteBytesAsync(file, png);
         status.Text = $"Saved preview sheet to {file.Name}.";
     }
 
