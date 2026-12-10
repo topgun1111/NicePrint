@@ -176,6 +176,11 @@ internal sealed partial class PreviewWindow : Window
     private async Task ReceivePendingAsync()
     {
         if (busy || closing || resizeDrag is not null) return;
+        if (((FrameworkElement)Content).XamlRoot is not null && pendingSnapshots.TryDequeue(out var snapshot))
+        {
+            await RunAsync(() => OpenPrintSnapshotAsync(snapshot));
+            return;
+        }
         string[] pending;
         try { pending = CaptureInbox.Pending(inboxRoot); }
         catch (Exception error)
@@ -703,7 +708,7 @@ internal sealed partial class PreviewWindow : Window
         await PhysicalPrinter.SubmitAsync(source, queue, jobTitle, (short)value, duplex,
             sheetLayout, renderedOptions, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
         status.Text = $"Sent to {queue}. Check its Windows queue for delivery status.";
-        await ArchivePrintedJobAsync(renderedOptions, queue, (short)value);
+        await ArchivePrintedJobAsync(sheetLayout, renderedOptions, queue, (short)value);
     }
 
     private async Task SavePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options)
@@ -720,7 +725,7 @@ internal sealed partial class PreviewWindow : Window
         }
 
         await CreatePrintedPdfAsync(queue, count, layout, options, destination);
-        await ArchivePrintedJobAsync(options, queue, count);
+        await ArchivePrintedJobAsync(layout, options, queue, count);
     }
 
     private async Task CreatePrintedPdfAsync(string queue, short count, SheetLayout layout, LayoutOptions options, StorageFile destination)

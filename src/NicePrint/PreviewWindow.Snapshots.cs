@@ -10,17 +10,25 @@ namespace NicePrint;
 
 internal sealed partial class PreviewWindow
 {
-    private SnapshotSettings GetSnapshotSettings(LayoutOptions options, string queue, short count) =>
+    private readonly Queue<StorageFile> pendingSnapshots = new();
+
+    internal void QueueSnapshot(StorageFile file)
+    {
+        if (string.Equals(file.FileType, PrintSnapshot.Extension, StringComparison.OrdinalIgnoreCase))
+            pendingSnapshots.Enqueue(file);
+    }
+
+    private SnapshotSettings GetSnapshotSettings(LayoutOptions options, string? queue, short count) =>
         new(options, queue, count, sides.SelectedIndex, paper.SelectedItem as PaperChoice, tray.SelectedItem as TrayChoice);
 
-    private async Task ArchivePrintedJobAsync(LayoutOptions options, string queue, short count)
+    private async Task ArchivePrintedJobAsync(SheetLayout layout, LayoutOptions options, string queue, short count)
     {
         string result = status.Text;
         try
         {
             var settings = GetSnapshotSettings(options, queue, count);
             status.Text = result + " Saving an editable snapshot…";
-            await Task.Run(() => PrintSnapshot.Save(PrintSnapshot.Folder, source, settings));
+            await Task.Run(() => SaveSnapshot(PrintSnapshot.Folder, layout, settings));
             status.Text = result + @" Editable snapshot saved in Documents\NicePrint.";
         }
         catch (Exception error)
@@ -28,6 +36,22 @@ internal sealed partial class PreviewWindow
             System.Diagnostics.Trace.TraceWarning("Print snapshot: {0}", error);
             status.Text = result + $" Could not save an editable snapshot: {error.Message}";
         }
+    }
+
+    private string SaveSnapshot(string folder, SheetLayout layout, SnapshotSettings settings)
+    {
+        byte[]? thumbnail = null;
+        try
+        {
+            thumbnail = SheetRenderer.SnapshotThumbnail(source, layout, settings.Layout,
+                settings.Printer, settings.Paper, settings.Tray);
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Snapshot thumbnail: {0}", error);
+        }
+
+        return PrintSnapshot.Save(folder, source, settings, thumbnail);
     }
 
     private static async Task OpenPrintSnapshotFolderAsync()
@@ -44,8 +68,12 @@ internal sealed partial class PreviewWindow
         picker.FileTypeFilter.Add(PrintSnapshot.Extension);
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSingleFileAsync();
-        if (file is null) return;
+        if (file is not null)
+            await OpenPrintSnapshotAsync(file);
+    }
 
+    private async Task OpenPrintSnapshotAsync(StorageFile file)
+    {
         if (source.Count > 0 || removedPage.HasValue)
         {
             var dialog = new ContentDialog

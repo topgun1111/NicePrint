@@ -19,6 +19,7 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/NicePrint.ico</ApplicationIcon>
+    <ThumbnailBuildDirectory>$(MSBuildProjectDirectory)/obj/thumbnail/$(Configuration)</ThumbnailBuildDirectory>
     <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
@@ -29,11 +30,19 @@
     <ProjectReference Include="../NicePrint.Core/NicePrint.Core.csproj" />
     <Content Include="Assets/*.png;Config/PrinterCapabilities.xml" />
     <!-- ApplicationIcon already contributes the ICO to packaged resources. Do not include it twice. -->
+    <Content Include="$(ThumbnailBuildDirectory)/NicePrint.Thumbnail.dll" Link="NicePrint.Thumbnail.dll"
+             CopyToOutputDirectory="PreserveNewest" Condition="'$(NicePrintCompileOnly)' != 'true'" />
     <PRIResource Include="Strings/en-US/Resources.resw" />
     <AppxManifest Include="Package.appxmanifest" />
     <Manifest Include="app.manifest" />
     <ProjectCapability Include="Msix" />
   </ItemGroup>
+  <Target Name="BuildThumbnailProvider" BeforeTargets="GetCopyToOutputDirectoryItems;_ComputeAppxPackagePayload"
+          Condition="'$(NicePrintCompileOnly)' != 'true'"
+          Inputs="$(MSBuildProjectDirectory)/../NicePrint.Thumbnail/ThumbnailProvider.cpp;$(MSBuildProjectDirectory)/../../scripts/Build-NicePrintThumbnail.ps1"
+          Outputs="$(ThumbnailBuildDirectory)/NicePrint.Thumbnail.dll">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../scripts/Build-NicePrintThumbnail.ps1&quot; -OutputDirectory &quot;$(ThumbnailBuildDirectory)&quot;" />
+  </Target>
   <Target Name="IncludeCaptureMetadata" BeforeTargets="GetCopyToOutputDirectoryItems;_ComputeAppxPackagePayload" Condition="'$(NicePrintCompileOnly)' != 'true'">
     <ItemGroup>
       <Content Include="../NicePrint.Capture/bin/$(Platform)/$(Configuration)/$(TargetFramework)/win-x64/NicePrint.Capture.winmd"

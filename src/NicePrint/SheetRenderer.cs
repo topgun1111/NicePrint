@@ -57,6 +57,28 @@ internal static class SheetRenderer
         return new SheetPreview(output.ToArray(), new SizeF(bitmap.Width / scale, bitmap.Height / scale), slots.ToArray());
     }
 
+    public static byte[] SnapshotThumbnail(PageWorkspace<PreviewDocument> source, SheetLayout layout,
+        LayoutOptions options, string? queue, PaperChoice? choice, TrayChoice? tray)
+    {
+        var portrait = PhysicalPrinter.Measure(queue, choice, false, tray);
+        var landscape = PhysicalPrinter.Measure(queue, choice, true, tray);
+        var plan = Plan(source, layout, 0, rotated => (rotated ? landscape : portrait).Printable);
+        var paper = plan.Landscape ? landscape : portrait;
+        float scale = 512 / Math.Max(paper.Size.Width, paper.Size.Height);
+        using var bitmap = new Bitmap(Math.Clamp((int)Math.Round(paper.Size.Width * scale), 1, 512),
+            Math.Clamp((int)Math.Round(paper.Size.Height * scale), 1, 512), PixelFormat.Format24bppRgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.White);
+            graphics.ScaleTransform(scale, scale);
+            Draw(graphics, source, layout, options, 0, paper.Printable, plan.Landscape, scale * 100,
+                arrangement: plan.GridFor(0, layout.OrientationSide(0)));
+        }
+        using var output = new MemoryStream();
+        bitmap.Save(output, ImageFormat.Bmp);
+        return output.ToArray();
+    }
+
     public static void Draw(Graphics graphics, PageWorkspace<PreviewDocument> source, SheetLayout layout,
         LayoutOptions options, int side, RectangleF area, bool landscape, float dpi, List<PreviewSlot>? previewSlots = null, PageGrid? arrangement = null)
     {

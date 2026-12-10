@@ -14,7 +14,7 @@ internal sealed record SnapshotPlacement(float X, float Y, float Width, float He
 internal sealed record SnapshotPage(int Asset, string JobName, int SourceIndex, string Note,
     SnapshotPlacement? Placement, int QuarterTurns);
 
-internal sealed record SnapshotSettings(LayoutOptions Layout, string Printer, short Copies, int Sides,
+internal sealed record SnapshotSettings(LayoutOptions Layout, string? Printer, short Copies, int Sides,
     PaperChoice? Paper, TrayChoice? Tray);
 
 internal sealed record SnapshotManifest(int Version, SnapshotSettings Settings, string[] Extensions, SnapshotPage[] Pages);
@@ -23,6 +23,7 @@ internal static class PrintSnapshot
 {
     public const string Extension = ".niceprint";
     private const int Version = 1;
+    internal const string ThumbnailName = "thumbnail.bmp";
     private const string ManifestName = "job.json";
 
     public static string Folder
@@ -37,7 +38,8 @@ internal static class PrintSnapshot
         }
     }
 
-    public static string Save(string folder, PageWorkspace<PreviewDocument> workspace, SnapshotSettings settings)
+    public static string Save(string folder, PageWorkspace<PreviewDocument> workspace, SnapshotSettings settings,
+        byte[]? thumbnail)
     {
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, $"Print-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}-{Guid.NewGuid():N}{Extension}");
@@ -67,6 +69,12 @@ internal static class PrintSnapshot
             using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
+                // Explorer can read this small stored entry without scanning or decompressing the job.
+                if (thumbnail is not null)
+                {
+                    using var preview = archive.CreateEntry(ThumbnailName, CompressionLevel.NoCompression).Open();
+                    preview.Write(thumbnail);
+                }
                 using (var entry = archive.CreateEntry(ManifestName).Open())
                     JsonSerializer.Serialize(entry, manifest);
                 for (int i = 0; i < files.Count; i++)

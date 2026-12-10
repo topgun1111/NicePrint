@@ -160,9 +160,20 @@ internal sealed partial class PreviewWindow
                 backRows.SelectedIndex = 0;
                 source.SetPlacement(0, new D.RectangleF(.1f, .2f, .6f, .7f));
                 await RebuildPreviewAsync(0);
-                var settings = GetSnapshotSettings(renderedOptions!, printers.SelectedItem as string ?? sampleQueue, 3);
+                var settings = GetSnapshotSettings(renderedOptions!, printers.SelectedItem as string, 3);
                 var expected = Enumerable.Range(0, source.Count).Select(i => source[i]).ToArray();
-                string snapshot = await Task.Run(() => PrintSnapshot.Save(fixtures, source, settings));
+                string snapshot = await Task.Run(() => SaveSnapshot(fixtures, sheetLayout!, settings));
+                using (var archive = System.IO.Compression.ZipFile.OpenRead(snapshot))
+                {
+                    var thumbnail = archive.Entries[0];
+                    Check(thumbnail.FullName == PrintSnapshot.ThumbnailName && thumbnail.Length == thumbnail.CompressedLength,
+                        "snapshot starts with an uncompressed Explorer thumbnail");
+                    using var thumbnailStream = thumbnail.Open();
+                    using var previewImage = D.Image.FromStream(thumbnailStream);
+                    Check(Math.Max(previewImage.Width, previewImage.Height) == 512, "snapshot thumbnail is bounded to 512 pixels");
+                }
+                string shellFixture = Path.Combine(local, "NicePrint-shell-test.niceprint");
+                File.Copy(snapshot, shellFixture, overwrite: true);
                 var (savedSettings, savedPages) = await PrintSnapshot.LoadAsync(
                     await StorageFile.GetFileFromPathAsync(snapshot), workspaceFolder);
                 Check(savedSettings == settings && savedPages.Length == expected.Length &&

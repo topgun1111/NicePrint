@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          xmlns:printsupport="http://schemas.microsoft.com/appx/manifest/printsupport/windows10"
          xmlns:printsupport2="http://schemas.microsoft.com/appx/manifest/printsupport/windows10/2"
-         IgnorableNamespaces="uap uap10 rescap printsupport printsupport2">
+         IgnorableNamespaces="uap desktop2 com uap10 rescap printsupport printsupport2">
   <Identity Name="topgun1111.NicePrint" Publisher="CN=NicePrint" Version="0.1.0.0" />
   <Properties>
     <DisplayName>NicePrint</DisplayName>
@@ -23,6 +25,15 @@
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="niceprint-snapshot" desktop2:AllowSilentDefaultTakeOver="false">
+            <uap:DisplayName>NicePrint snapshot</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.niceprint</uap:FileType>
+            </uap:SupportedFileTypes>
+            <desktop2:ThumbnailHandler Clsid="10c441ef-be4d-4ed6-9d38-c5e4d7516f7a" />
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         <printsupport:Extension Category="windows.printSupportJobUI" EntryPoint="NicePrint.App" />
         <printsupport2:Extension Category="windows.printSupportVirtualPrinterWorkflow"
                                  EntryPoint="NicePrint.Capture.VirtualPrinterTask">
@@ -39,6 +50,13 @@
   </Applications>
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
   <Extensions>
+    <com:Extension Category="windows.comServer">
+      <com:ComServer>
+        <com:SurrogateServer DisplayName="NicePrint snapshot thumbnails">
+          <com:Class Id="10c441ef-be4d-4ed6-9d38-c5e4d7516f7a" Path="NicePrint.Thumbnail.dll" ThreadingModel="STA" />
+        </com:SurrogateServer>
+      </com:ComServer>
+    </com:Extension>
     <Extension Category="windows.activatableClass.inProcessServer">
       <InProcessServer>
         <Path>WinRT.Host.dll</Path>

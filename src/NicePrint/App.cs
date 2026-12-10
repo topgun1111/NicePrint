@@ -6,6 +6,7 @@ using Package = Windows.ApplicationModel.Package;
 using Microsoft.Windows.AppLifecycle;
 using Windows.Graphics.Printing.Workflow;
 using Windows.Storage;
+using Windows.ApplicationModel.Activation;
 
 namespace NicePrint;
 
@@ -23,7 +24,7 @@ public sealed partial class App : Application
         InitializeComponent();
     }
 
-    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         smokeTest |= args.Arguments == "--startup-smoke-test";
         try
@@ -51,13 +52,14 @@ public sealed partial class App : Application
             }
 
             var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-            primary.Activated += (_, _) => dispatcher.TryEnqueue(() =>
+            primary.Activated += (_, redirected) => dispatcher.TryEnqueue(() =>
             {
                 if (window is null) return;
                 if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter &&
                     presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
                     presenter.Restore();
                 window.Activate();
+                QueueSnapshots(redirected);
             });
             window = new PreviewWindow();
             if (smokeTest && window.Content is FrameworkElement root)
@@ -67,7 +69,10 @@ public sealed partial class App : Application
                 Environment.GetCommandLineArgs().Contains("--feature-smoke-test", StringComparer.Ordinal))
                 await window.RunFeatureSmokeAsync();
             else
+            {
                 window.StartWorkspace();
+                QueueSnapshots(activation);
+            }
         }
         catch (Exception error)
         {
@@ -79,6 +84,14 @@ public sealed partial class App : Application
                     "NicePrint startup error", 0x10);
             Exit();
         }
+    }
+
+    private void QueueSnapshots(AppActivationArguments? activation)
+    {
+        if (activation?.Data is not IFileActivatedEventArgs files || window is null)
+            return;
+        foreach (var file in files.Files.OfType<StorageFile>())
+            window.QueueSnapshot(file);
     }
 
     private void StartJobReceiver(PrintWorkflowJobUISession session)
