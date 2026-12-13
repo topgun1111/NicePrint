@@ -99,7 +99,10 @@ internal sealed partial class PreviewWindow
                 var png = resizePreview!.EncodePng();
                 using (var pngStream = new MemoryStream(png))
                 using (var image = D.Image.FromStream(pngStream))
-                    Check(image.RawFormat.Equals(Imaging.ImageFormat.Png), "optimized previews still export valid PNG files");
+                {
+                    Check(image.RawFormat.Equals(Imaging.ImageFormat.Png), "sheet previews export valid PNG files");
+                    Check(Math.Max(image.Width, image.Height) >= 2560, "PNG export retains HD sheet preview resolution");
+                }
 
                 orientation.SelectedIndex = (int)SheetOrientation.Auto;
                 layoutMode.SelectedIndex = (int)LayoutMode.TwoAcross;

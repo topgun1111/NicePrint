@@ -68,7 +68,8 @@ internal sealed partial class PreviewWindow : Window
     private bool closing;
     private int page;
     private readonly SideWheelNavigator wheel = new();
-    private const int RecentPreviewLimit = 4;
+    // Keep decoded HD sheet previews and their backing bitmaps bounded.
+    private const int RecentPreviewLimit = 3;
     private readonly List<(int Side, SheetPreview Sheet, BitmapImage Image)> recentPreviews = [];
     private readonly Dictionary<bool, PaperArea> previewPaperAreas = [];
     private bool wheelNavigating;

@@ -130,7 +130,7 @@ internal static class PhysicalPrinter
                     // The driver starts at the printable area's origin. The preview uses the paper's origin.
                     graphics.TranslateTransform(-area.X, -area.Y);
                     SheetRenderer.Draw(graphics, source, layout, options, side, area,
-                        args.PageSettings.Landscape, Math.Min(300, Math.Max(graphics.DpiX, graphics.DpiY)),
+                        args.PageSettings.Landscape, Math.Min(600, Math.Max(graphics.DpiX, graphics.DpiY)),
                         arrangement: plans[side].GridFor(side, layout.OrientationSide(side)));
                 }
                 finally { graphics.Restore(state); }

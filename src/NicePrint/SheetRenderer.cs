@@ -22,6 +22,8 @@ internal sealed record SheetPreview(byte[] BitmapBytes, SizeF CoordinateSize, Pr
 
 internal static class SheetRenderer
 {
+    private const int PreviewLongEdgePixels = 2560;
+
     public static SheetPlan Plan(PageWorkspace<PreviewDocument> source, SheetLayout layout, int side,
         Func<bool, RectangleF> printable)
     {
@@ -46,7 +48,7 @@ internal static class SheetRenderer
         var plan = Plan(source, layout, side, landscape => measure(landscape).Printable);
         bool landscape = plan.Landscape;
         var paper = measure(landscape);
-        float scale = 1300 / Math.Max(paper.Size.Width, paper.Size.Height);
+        float scale = PreviewLongEdgePixels / Math.Max(paper.Size.Width, paper.Size.Height);
         using var bitmap = new Bitmap((int)Math.Ceiling(paper.Size.Width * scale),
             (int)Math.Ceiling(paper.Size.Height * scale), PixelFormat.Format24bppRgb);
         using var graphics = Graphics.FromImage(bitmap);
